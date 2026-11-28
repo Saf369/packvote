@@ -1,8 +1,20 @@
 "use server";
 
-import { headers } from "next/headers";
+import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
+import { getSiteUrl } from "@/lib/app-env";
+import { hashPassword, verifyPassword } from "@/lib/auth/crypto";
+import { sendPasswordResetEmail } from "@/lib/auth/email";
+import {
+  clearSessionCookie,
+  consumePasswordResetToken,
+  createPasswordResetToken,
+  createSession,
+  deleteSessionByToken,
+  getSessionToken,
+  setSessionCookie,
+} from "@/lib/auth/session";
 import {
   emailSchema,
   resetPasswordSchema,
@@ -11,27 +23,13 @@ import {
   toFieldErrors,
   type AuthState,
 } from "@/lib/auth/validation";
-import { getSiteUrl, hasSupabaseEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
-
-function notConfigured(): AuthState {
-  return {
-    status: "error",
-    message:
-      "Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local.",
-  };
-}
+import { getDb } from "@/lib/db";
+import { profiles, sessions } from "@/lib/db/schema";
 
 function friendlyError(message: string) {
   const normalized = message.toLowerCase();
-  if (normalized.includes("invalid login credentials")) {
-    return "That email and password combination is not correct.";
-  }
-  if (normalized.includes("user already registered")) {
+  if (normalized.includes("unique") || normalized.includes("constraint failed")) {
     return "An account with that email already exists. Try signing in instead.";
-  }
-  if (normalized.includes("password should be")) {
-    return "Choose a longer password with letters and numbers.";
   }
   if (normalized.includes("rate limit") || normalized.includes("too many")) {
     return "Too many attempts. Please wait a moment and try again.";
@@ -39,38 +37,10 @@ function friendlyError(message: string) {
   return "Something went wrong. Please try again.";
 }
 
-async function getOrigin() {
-  const headerList = await headers();
-  return headerList.get("origin")?.replace(/\/$/, "") || getSiteUrl();
-}
-
-async function ensureProfile(fullName?: string) {
-  if (!hasSupabaseEnv()) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return;
-
-  await supabase.from("profiles").upsert(
-    {
-      id: user.id,
-      full_name:
-        fullName ??
-        String(user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "Traveler"),
-      email: user.email ?? "",
-    },
-    { onConflict: "id" },
-  );
-}
-
 export async function signInAction(
   _previous: AuthState,
   formData: FormData,
 ): Promise<AuthState> {
-  if (!hasSupabaseEnv()) return notConfigured();
-
   const parsed = signInSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -84,14 +54,20 @@ export async function signInAction(
     };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const db = await getDb();
+  const email = parsed.data.email.toLowerCase();
+  const rows = await db
+    .select({ id: profiles.id, passwordHash: profiles.passwordHash })
+    .from(profiles)
+    .where(eq(profiles.email, email))
+    .limit(1);
 
-  if (error) {
-    return { status: "error", message: friendlyError(error.message) };
+  const profile = rows[0];
+  if (!profile || !(await verifyPassword(parsed.data.password, profile.passwordHash))) {
+    return { status: "error", message: "That email and password combination is not correct." };
   }
 
-  await ensureProfile();
+  await setSessionCookie(await createSession(profile.id));
   redirect("/dashboard");
 }
 
@@ -99,8 +75,6 @@ export async function signUpAction(
   _previous: AuthState,
   formData: FormData,
 ): Promise<AuthState> {
-  if (!hasSupabaseEnv()) return notConfigured();
-
   const parsed = signUpSchema.safeParse({
     fullName: formData.get("fullName"),
     email: formData.get("email"),
@@ -115,38 +89,45 @@ export async function signUpAction(
     };
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
-    password: parsed.data.password,
-    options: {
-      data: { full_name: parsed.data.fullName },
-      emailRedirectTo: `${await getOrigin()}/auth/confirm`,
-    },
-  });
+  const db = await getDb();
+  const email = parsed.data.email.toLowerCase();
+  const existing = await db
+    .select({ id: profiles.id })
+    .from(profiles)
+    .where(eq(profiles.email, email))
+    .limit(1);
 
-  if (error) {
-    return { status: "error", message: friendlyError(error.message) };
+  if (existing.length > 0) {
+    return {
+      status: "error",
+      message: "An account with that email already exists. Try signing in instead.",
+    };
   }
 
-  if (data.session) {
-    await ensureProfile(parsed.data.fullName);
-    redirect("/dashboard");
+  try {
+    const id = crypto.randomUUID();
+    await db.insert(profiles).values({
+      id,
+      fullName: parsed.data.fullName,
+      email,
+      passwordHash: await hashPassword(parsed.data.password),
+      emailVerifiedAt: new Date().toISOString(),
+    });
+    await setSessionCookie(await createSession(id));
+  } catch (error) {
+    return {
+      status: "error",
+      message: friendlyError(error instanceof Error ? error.message : "Unknown error"),
+    };
   }
 
-  return {
-    status: "success",
-    message:
-      "Account created. Check your inbox to confirm your email, then sign in.",
-  };
+  redirect("/dashboard");
 }
 
 export async function forgotPasswordAction(
   _previous: AuthState,
   formData: FormData,
 ): Promise<AuthState> {
-  if (!hasSupabaseEnv()) return notConfigured();
-
   const parsed = emailSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) {
     return {
@@ -156,22 +137,23 @@ export async function forgotPasswordAction(
     };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(
-    parsed.data.email,
-    {
-      redirectTo: `${await getOrigin()}/auth/callback?next=/reset-password`,
-    },
-  );
+  const db = await getDb();
+  const email = parsed.data.email.toLowerCase();
+  const rows = await db
+    .select({ id: profiles.id })
+    .from(profiles)
+    .where(eq(profiles.email, email))
+    .limit(1);
 
-  if (error) {
-    return { status: "error", message: friendlyError(error.message) };
+  if (rows[0]) {
+    const token = await createPasswordResetToken(rows[0].id);
+    const resetUrl = `${getSiteUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+    await sendPasswordResetEmail({ to: email, resetUrl });
   }
 
   return {
     status: "success",
-    message:
-      "If that email has an account, a password reset link is on its way.",
+    message: "If that email has an account, a password reset link is on its way.",
   };
 }
 
@@ -179,8 +161,6 @@ export async function updatePasswordAction(
   _previous: AuthState,
   formData: FormData,
 ): Promise<AuthState> {
-  if (!hasSupabaseEnv()) return notConfigured();
-
   const parsed = resetPasswordSchema.safeParse({
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
@@ -194,33 +174,36 @@ export async function updatePasswordAction(
     };
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  const token = String(formData.get("token") ?? "");
+  if (token.length < 32) {
     return {
       status: "error",
       message: "Your reset link is invalid or expired. Request a new one.",
     };
   }
 
-  const { error } = await supabase.auth.updateUser({
-    password: parsed.data.password,
-  });
-
-  if (error) {
-    return { status: "error", message: friendlyError(error.message) };
+  const userId = await consumePasswordResetToken(token);
+  if (!userId) {
+    return {
+      status: "error",
+      message: "Your reset link is invalid or expired. Request a new one.",
+    };
   }
 
-  redirect("/dashboard");
+  const db = await getDb();
+  await db
+    .update(profiles)
+    .set({ passwordHash: await hashPassword(parsed.data.password) })
+    .where(eq(profiles.id, userId));
+  await db.delete(sessions).where(eq(sessions.userId, userId));
+  await clearSessionCookie();
+
+  redirect("/login");
 }
 
 export async function signOutAction() {
-  if (hasSupabaseEnv()) {
-    const supabase = await createClient();
-    await supabase.auth.signOut();
-  }
+  const token = await getSessionToken();
+  if (token) await deleteSessionByToken(token);
+  await clearSessionCookie();
   redirect("/login");
 }

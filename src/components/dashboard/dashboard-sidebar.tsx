@@ -38,7 +38,7 @@ export function DashboardSidebar() {
             Secured
           </Badge>
           <p className="mt-2 text-xs leading-5 font-medium">
-            Supabase Auth and row-level permissions are active.
+            D1 sessions and server-side authorization are active.
           </p>
           <Link
             href="/forgot-password"

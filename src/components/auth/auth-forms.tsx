@@ -19,8 +19,6 @@ import {
   type AuthState,
 } from "@/lib/auth/validation";
 
-type FormProps = { configured: boolean };
-
 function StatusMessage({ state }: { state: AuthState }) {
   if (state.status === "idle" || !state.message) return null;
 
@@ -158,7 +156,7 @@ function SubmitButton({
   );
 }
 
-export function SignInForm({ configured }: FormProps) {
+export function SignInForm() {
   const [state, formAction, pending] = useActionState(signInAction, initialAuthState);
 
   return (
@@ -167,7 +165,7 @@ export function SignInForm({ configured }: FormProps) {
       <EmailInput
         errorId="signin-email-error"
         invalid={Boolean(state.errors?.email?.length)}
-        disabled={!configured || pending}
+        disabled={pending}
       />
       <FieldError id="signin-email-error" message={state.errors?.email} />
 
@@ -179,7 +177,7 @@ export function SignInForm({ configured }: FormProps) {
           autoComplete="current-password"
           errorId="signin-password-error"
           invalid={Boolean(state.errors?.password?.length)}
-          disabled={!configured || pending}
+          disabled={pending}
         />
         <FieldError id="signin-password-error" message={state.errors?.password} />
         <div className="flex justify-end">
@@ -192,7 +190,7 @@ export function SignInForm({ configured }: FormProps) {
         </div>
       </div>
 
-      <SubmitButton pending={pending} disabled={!configured}>
+      <SubmitButton pending={pending} disabled={pending}>
         Sign in
       </SubmitButton>
 
@@ -209,7 +207,7 @@ export function SignInForm({ configured }: FormProps) {
   );
 }
 
-export function SignUpForm({ configured }: FormProps) {
+export function SignUpForm() {
   const [state, formAction, pending] = useActionState(signUpAction, initialAuthState);
 
   return (
@@ -228,7 +226,7 @@ export function SignUpForm({ configured }: FormProps) {
           aria-describedby={
             state.errors?.fullName?.length ? "signup-name-error" : undefined
           }
-          disabled={!configured || pending}
+          disabled={pending}
           required
         />
         <FieldError id="signup-name-error" message={state.errors?.fullName} />
@@ -238,7 +236,7 @@ export function SignUpForm({ configured }: FormProps) {
         <EmailInput
           errorId="signup-email-error"
           invalid={Boolean(state.errors?.email?.length)}
-          disabled={!configured || pending}
+          disabled={pending}
         />
         <FieldError id="signup-email-error" message={state.errors?.email} />
       </div>
@@ -251,7 +249,7 @@ export function SignUpForm({ configured }: FormProps) {
           autoComplete="new-password"
           errorId="signup-password-error"
           invalid={Boolean(state.errors?.password?.length)}
-          disabled={!configured || pending}
+          disabled={pending}
         />
         <FieldError id="signup-password-error" message={state.errors?.password} />
         <p className="text-xs text-muted-foreground">
@@ -259,7 +257,7 @@ export function SignUpForm({ configured }: FormProps) {
         </p>
       </div>
 
-      <SubmitButton pending={pending} disabled={!configured}>
+      <SubmitButton pending={pending} disabled={pending}>
         Create account
       </SubmitButton>
 
@@ -276,7 +274,7 @@ export function SignUpForm({ configured }: FormProps) {
   );
 }
 
-export function ForgotPasswordForm({ configured }: FormProps) {
+export function ForgotPasswordForm() {
   const [state, formAction, pending] = useActionState(
     forgotPasswordAction,
     initialAuthState,
@@ -288,11 +286,11 @@ export function ForgotPasswordForm({ configured }: FormProps) {
       <EmailInput
         errorId="forgot-email-error"
         invalid={Boolean(state.errors?.email?.length)}
-        disabled={!configured || pending}
+        disabled={pending}
       />
       <FieldError id="forgot-email-error" message={state.errors?.email} />
 
-      <SubmitButton pending={pending} disabled={!configured}>
+      <SubmitButton pending={pending} disabled={pending}>
         Send reset link
       </SubmitButton>
 
@@ -309,7 +307,7 @@ export function ForgotPasswordForm({ configured }: FormProps) {
   );
 }
 
-export function ResetPasswordForm({ configured }: FormProps) {
+export function ResetPasswordForm({ token }: { token?: string }) {
   const [state, formAction, pending] = useActionState(
     updatePasswordAction,
     initialAuthState,
@@ -318,6 +316,7 @@ export function ResetPasswordForm({ configured }: FormProps) {
   return (
     <form action={formAction} className="space-y-5" noValidate>
       <StatusMessage state={state} />
+      <input type="hidden" name="token" value={token ?? ""} />
 
       <div className="space-y-2">
         <PasswordInput
@@ -327,7 +326,7 @@ export function ResetPasswordForm({ configured }: FormProps) {
           autoComplete="new-password"
           errorId="reset-password-error"
           invalid={Boolean(state.errors?.password?.length)}
-          disabled={!configured || pending}
+          disabled={pending}
         />
         <FieldError id="reset-password-error" message={state.errors?.password} />
       </div>
@@ -340,7 +339,7 @@ export function ResetPasswordForm({ configured }: FormProps) {
           autoComplete="new-password"
           errorId="reset-confirm-error"
           invalid={Boolean(state.errors?.confirmPassword?.length)}
-          disabled={!configured || pending}
+          disabled={pending}
         />
         <FieldError
           id="reset-confirm-error"
@@ -348,7 +347,7 @@ export function ResetPasswordForm({ configured }: FormProps) {
         />
       </div>
 
-      <SubmitButton pending={pending} disabled={!configured}>
+      <SubmitButton pending={pending} disabled={pending}>
         Update password
       </SubmitButton>
     </form>

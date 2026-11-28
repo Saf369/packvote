@@ -1,0 +1,53 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "packvote",
+  "main": "./worker.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "vars": {
+    "AI_MODEL": "gemini-2.5-flash",
+    "AI_PROMPT_NAME": "destination_recommendations",
+    "AI_MAX_ATTEMPTS": "2",
+    "AI_TEMPERATURE": "0.2",
+    "AI_MAX_OUTPUT_TOKENS": "8192",
+    "AI_REQUEST_TIMEOUT_MS": "20000",
+    "AI_WEIGHT_BUDGET": "0.30",
+    "AI_WEIGHT_DATE": "0.25",
+    "AI_WEIGHT_INTEREST": "0.25",
+    "AI_WEIGHT_FEASIBILITY": "0.10",
+    "AI_WEIGHT_ACCOMMODATION": "0.10",
+    "AI_COST_PER_MILLION_INPUT_TOKENS": "0",
+    "AI_COST_PER_MILLION_OUTPUT_TOKENS": "0"
+  },
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "packvote"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "packvote",
+      "database_id": "f0888140-f9e0-4cdf-9d92-5add8259aaf8"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TRIP_ROOM",
+        "class_name": "TripRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "trip_room_sqlite_v1",
+      "new_sqlite_classes": ["TripRoom"]
+    }
+  ]
+}

@@ -35,7 +35,7 @@ export function DashboardTopbar() {
             PackVote workspace
           </p>
           <p className="truncate text-[0.68rem] text-muted-foreground">
-            Supabase-backed trip planning
+            D1-backed trip planning
           </p>
         </div>
 

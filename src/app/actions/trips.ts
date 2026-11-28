@@ -1,10 +1,13 @@
 "use server";
 
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireOrganizerTrip, requireUser } from "@/lib/auth/dal";
-import { createClient } from "@/lib/supabase/server";
+import { getDb } from "@/lib/db";
+import { trips } from "@/lib/db/schema";
+import { notifyVotingClosed } from "@/lib/realtime/trip-room";
 import { canTransitionTripStatus } from "@/lib/trips/status";
 import {
   createTripSchema,
@@ -34,13 +37,10 @@ function friendlyTripError(message: string) {
   if (normalized.includes("unarchive this trip")) {
     return "Unarchive the trip before changing its status.";
   }
-  if (normalized.includes("not authorized") || normalized.includes("insufficient")) {
-    return "Only the trip organizer can manage this trip.";
-  }
-  if (normalized.includes("duplicate")) {
+  if (normalized.includes("unique constraint failed")) {
     return "A trip with those details already exists. Try a different name.";
   }
-  if (normalized.includes("violates check constraint")) {
+  if (normalized.includes("check constraint failed")) {
     return "One or more trip values are not valid. Review the form and try again.";
   }
   return "Something went wrong. Please try again.";
@@ -67,34 +67,38 @@ export async function createTripAction(
     });
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .insert({
-      organizer_id: user.id,
-      name: parsed.data.name,
-      description: parsed.data.description,
-      starting_location: parsed.data.startingLocation,
-      budget_min: parsed.data.budgetMin,
-      budget_max: parsed.data.budgetMax,
-      start_date: parsed.data.startDate,
-      end_date: parsed.data.endDate,
-      participant_limit: parsed.data.participantLimit,
-      preferred_destinations: parsed.data.preferredDestinations,
-      additional_requirements: parsed.data.additionalRequirements,
-      status: "draft",
-    })
-    .select("id")
-    .single();
+  const db = await getDb();
+  let tripId = "";
+  try {
+    const inserted = await db
+      .insert(trips)
+      .values({
+        id: crypto.randomUUID(),
+        organizerId: user.id,
+        name: parsed.data.name,
+        description: parsed.data.description,
+        startingLocation: parsed.data.startingLocation,
+        budgetMin: parsed.data.budgetMin,
+        budgetMax: parsed.data.budgetMax,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate,
+        participantLimit: parsed.data.participantLimit,
+        preferredDestinations: parsed.data.preferredDestinations,
+        additionalRequirements: parsed.data.additionalRequirements,
+        status: "draft",
+      })
+      .returning({ id: trips.id });
 
-  if (error || !data) {
-    return errorState(friendlyTripError(error?.message ?? "Unknown error"), {
+    tripId = inserted[0]?.id ?? "";
+    if (!tripId) return errorState("Could not create the trip.", { values });
+  } catch (error) {
+    return errorState(friendlyTripError(error instanceof Error ? error.message : "Unknown error"), {
       values,
     });
   }
 
-  revalidateTrip(data.id);
-  redirect(`/trips/${data.id}`);
+  revalidateTrip(tripId);
+  redirect(`/trips/${tripId}`);
 }
 
 export async function updateTripAction(
@@ -115,26 +119,32 @@ export async function updateTripAction(
     });
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("trips")
-    .update({
-      name: parsed.data.name,
-      description: parsed.data.description,
-      starting_location: parsed.data.startingLocation,
-      budget_min: parsed.data.budgetMin,
-      budget_max: parsed.data.budgetMax,
-      start_date: parsed.data.startDate,
-      end_date: parsed.data.endDate,
-      participant_limit: parsed.data.participantLimit,
-      preferred_destinations: parsed.data.preferredDestinations,
-      additional_requirements: parsed.data.additionalRequirements,
-    })
-    .eq("id", tripId)
-    .eq("organizer_id", user.id);
+  const db = await getDb();
+  try {
+    const updated = await db
+      .update(trips)
+      .set({
+        name: parsed.data.name,
+        description: parsed.data.description,
+        startingLocation: parsed.data.startingLocation,
+        budgetMin: parsed.data.budgetMin,
+        budgetMax: parsed.data.budgetMax,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate,
+        participantLimit: parsed.data.participantLimit,
+        preferredDestinations: parsed.data.preferredDestinations,
+        additionalRequirements: parsed.data.additionalRequirements,
+      })
+      .where(and(eq(trips.id, tripId), eq(trips.organizerId, user.id)))
+      .returning({ id: trips.id });
 
-  if (error) {
-    return errorState(friendlyTripError(error.message), { values });
+    if (!updated.length) {
+      return errorState("Only the trip organizer can update this trip.", { values });
+    }
+  } catch (error) {
+    return errorState(friendlyTripError(error instanceof Error ? error.message : "Unknown error"), {
+      values,
+    });
   }
 
   revalidateTrip(tripId);
@@ -149,16 +159,13 @@ export async function deleteTripAction(
   const tripId = String(formData.get("tripId") ?? "");
   await requireOrganizerTrip(tripId);
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .delete()
-    .eq("id", tripId)
-    .eq("organizer_id", user.id)
-    .select("id");
+  const db = await getDb();
+  const deleted = await db
+    .delete(trips)
+    .where(and(eq(trips.id, tripId), eq(trips.organizerId, user.id)))
+    .returning({ id: trips.id });
 
-  if (error) return errorState(friendlyTripError(error.message));
-  if (!data?.length) {
+  if (!deleted.length) {
     return errorState("Only the trip organizer can delete this trip.");
   }
 
@@ -175,16 +182,14 @@ export async function archiveTripAction(
   const trip = await requireOrganizerTrip(tripId);
   if (trip.archivedAt) return errorState("This trip is already archived.");
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .update({ archived_at: new Date().toISOString() })
-    .eq("id", tripId)
-    .eq("organizer_id", user.id)
-    .select("id");
+  const db = await getDb();
+  const updated = await db
+    .update(trips)
+    .set({ archivedAt: new Date().toISOString() })
+    .where(and(eq(trips.id, tripId), eq(trips.organizerId, user.id)))
+    .returning({ id: trips.id });
 
-  if (error) return errorState(friendlyTripError(error.message));
-  if (!data?.length) {
+  if (!updated.length) {
     return errorState("Only the trip organizer can archive this trip.");
   }
 
@@ -201,16 +206,14 @@ export async function unarchiveTripAction(
   const trip = await requireOrganizerTrip(tripId);
   if (!trip.archivedAt) return errorState("This trip is already active.");
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .update({ archived_at: null })
-    .eq("id", tripId)
-    .eq("organizer_id", user.id)
-    .select("id");
+  const db = await getDb();
+  const updated = await db
+    .update(trips)
+    .set({ archivedAt: null })
+    .where(and(eq(trips.id, tripId), eq(trips.organizerId, user.id)))
+    .returning({ id: trips.id });
 
-  if (error) return errorState(friendlyTripError(error.message));
-  if (!data?.length) {
+  if (!updated.length) {
     return errorState("Only the trip organizer can restore this trip.");
   }
 
@@ -228,9 +231,7 @@ export async function changeTripStatusAction(
     status: formData.get("status"),
   });
 
-  if (!parsed.success) {
-    return errorState("Choose a valid trip status.");
-  }
+  if (!parsed.success) return errorState("Choose a valid trip status.");
 
   const trip = await requireOrganizerTrip(parsed.data.tripId);
   if (trip.archivedAt) {
@@ -249,17 +250,24 @@ export async function changeTripStatusAction(
     return successState("The trip is already at this status.");
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .update({ status: parsed.data.status })
-    .eq("id", parsed.data.tripId)
-    .eq("organizer_id", user.id)
-    .select("id");
+  const db = await getDb();
+  try {
+    const updated = await db
+      .update(trips)
+      .set({ status: parsed.data.status })
+      .where(and(eq(trips.id, parsed.data.tripId), eq(trips.organizerId, user.id)))
+      .returning({ id: trips.id });
 
-  if (error) return errorState(friendlyTripError(error.message));
-  if (!data?.length) {
-    return errorState("Only the trip organizer can change this trip's status.");
+    if (!updated.length) {
+      return errorState("Only the trip organizer can change this trip's status.");
+    }
+
+    // D1 is persisted first; the Durable Object only fans out the live notice.
+    if (parsed.data.status === "completed") {
+      await notifyVotingClosed(parsed.data.tripId);
+    }
+  } catch (error) {
+    return errorState(friendlyTripError(error instanceof Error ? error.message : "Unknown error"));
   }
 
   revalidateTrip(parsed.data.tripId);

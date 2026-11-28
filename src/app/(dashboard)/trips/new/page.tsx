@@ -2,13 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ClipboardCheck, Sparkles, Users } from "lucide-react";
 
-import { AuthSetupNotice } from "@/components/auth/auth-shell";
 import { TripForm } from "@/components/dashboard/trip-form";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSkeleton } from "@/components/shared/page-skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/dal";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
 
 export const metadata: Metadata = {
   title: "New trip",
@@ -24,17 +22,6 @@ export default function NewTripPage() {
 }
 
 async function NewTripContent() {
-  if (!hasSupabaseEnv()) {
-    return (
-      <div className="space-y-6">
-        <AuthSetupNotice />
-        <p className="text-sm text-muted-foreground">
-          Configure Supabase to create and manage real trips.
-        </p>
-      </div>
-    );
-  }
-
   await requireUser();
 
   return (
@@ -43,7 +30,7 @@ async function NewTripContent() {
         <PageHeader
           eyebrow="Trip management"
           title="Create a trip"
-          description="Work through four short sections. Everything is stored in Supabase and validated again on the server."
+          description="Work through four short sections. Everything is stored in D1 and validated again on the server."
         />
         <TripForm mode="create" />
       </div>

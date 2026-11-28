@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialAuthState } from "@/lib/auth/validation";
 
-export function InviteTokenForm({ configured }: { configured: boolean }) {
+export function InviteTokenForm({ initialToken }: { initialToken?: string } = {}) {
   const [state, formAction, pending] = useActionState(
     joinTripAction,
     initialAuthState,
@@ -34,16 +34,22 @@ export function InviteTokenForm({ configured }: { configured: boolean }) {
 
       <div className="space-y-2">
         <Label htmlFor="invite-token">Invitation token</Label>
+        {initialToken ? (
+          <p className="text-xs font-medium text-success">
+            Invitation link detected — your token is ready.
+          </p>
+        ) : null}
         <Input
           id="invite-token"
           name="token"
           className="h-11 font-mono text-xs"
           placeholder="Paste the token from your invite link"
+          defaultValue={initialToken}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={tokenError ? true : undefined}
           aria-describedby={tokenError ? "invite-token-error" : undefined}
-          disabled={!configured || pending}
+          disabled={pending}
           required
         />
         {tokenError ? (
@@ -62,7 +68,7 @@ export function InviteTokenForm({ configured }: { configured: boolean }) {
         type="submit"
         size="lg"
         className="w-full rounded-full"
-        disabled={!configured || pending}
+        disabled={pending}
       >
         {pending ? (
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />

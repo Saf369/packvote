@@ -80,7 +80,7 @@ async function DashboardContent() {
       <PageHeader
         eyebrow="Organizer workspace"
         title="Your trips at a glance"
-        description="Live counts from Supabase across every trip you organize. Survey totals include travelers who joined but have not submitted preferences yet."
+        description="Live counts from D1 across every trip you organize. Survey totals include travelers who joined but have not submitted preferences yet."
         actions={
           <Button
             className="rounded-full"

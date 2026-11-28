@@ -60,7 +60,7 @@ export function SiteFooter() {
           </p>
           <p className="inline-flex items-center gap-1.5">
             <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-            Supabase-ready · secure accounts and private group decisions
+            Cloudflare-ready · secure accounts and private group decisions
           </p>
         </div>
       </Container>

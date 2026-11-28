@@ -14,7 +14,8 @@ import {
   Vote,
 } from "lucide-react";
 
-import { AuthSetupNotice } from "@/components/auth/auth-shell";
+import { InvitationManager } from "@/components/dashboard/invitation-manager";
+import { ParticipantList } from "@/components/dashboard/participant-list";
 import { TripCodeCard } from "@/components/dashboard/trip-code-card";
 import { TripManagementControls } from "@/components/dashboard/trip-management-controls";
 import { TripStatusBadge } from "@/components/dashboard/trip-status-badge";
@@ -29,8 +30,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getTripDetails, type TripDetails } from "@/lib/auth/dal";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import {
+  getTripDetails,
+  getTripParticipants,
+  type ParticipantRecord,
+  type TripDetails,
+} from "@/lib/auth/dal";
 
 export function generateStaticParams() {
   return [{ tripId: "preview" }];
@@ -62,21 +67,15 @@ async function TripOverviewContent({
 }) {
   const { tripId } = await params;
 
-  if (!hasSupabaseEnv()) {
-    return (
-      <div className="space-y-6">
-        <AuthSetupNotice />
-        <p className="text-sm text-muted-foreground">
-          Configure Supabase to view real trip details.
-        </p>
-      </div>
-    );
-  }
-
   if (tripId === "preview") return <TripPreview />;
 
-  const trip = await getTripDetails(tripId);
-  return <TripDetailsView trip={trip} />;
+  const [trip, participants] = await Promise.all([
+    getTripDetails(tripId),
+    getTripParticipants(tripId),
+  ]);
+  return (
+    <TripDetailsView trip={trip} participants={participants} />
+  );
 }
 
 function formatNumber(value: number) {
@@ -143,7 +142,13 @@ function DetailItem({
   );
 }
 
-function TripDetailsView({ trip }: { trip: TripDetails }) {
+function TripDetailsView({
+  trip,
+  participants,
+}: {
+  trip: TripDetails;
+  participants: ParticipantRecord[];
+}) {
   const totalSurveys = trip.completedSurveys + trip.pendingSurveys;
   const surveyPercent =
     totalSurveys === 0
@@ -206,6 +211,34 @@ function TripDetailsView({ trip }: { trip: TripDetails }) {
                 {trip.additionalRequirements || "No additional requirements."}
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Invitations</CardTitle>
+            <CardDescription>
+              Issue one secure link per traveler with a built-in expiry.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <InvitationManager tripId={trip.id} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Participant list</CardTitle>
+            <CardDescription>
+              Joining status and invitation state for everyone on this trip.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ParticipantList
+              tripId={trip.id}
+              participants={participants}
+              participantLimit={trip.participantLimit}
+            />
           </CardContent>
         </Card>
 
@@ -341,6 +374,15 @@ function TripDetailsView({ trip }: { trip: TripDetails }) {
             <p className="px-3 text-xs leading-5 text-muted-foreground">
               {trip.recommendationDetail}
             </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full rounded-full"
+              render={<Link href={`/trips/${trip.id}/recommendations`} />}
+            >
+              Review recommendations
+              <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            </Button>
             <DetailItem icon={Vote} label="Voting" value={trip.votingStatus} />
             <p className="px-3 text-xs leading-5 text-muted-foreground">
               {trip.votingDetail}

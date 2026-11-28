@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { LayoutDashboard, SlidersHorizontal, Vote, type LucideIcon } from "lucide-react";
+import {
+  Columns3,
+  LayoutDashboard,
+  SlidersHorizontal,
+  Sparkles,
+  Vote,
+  type LucideIcon,
+} from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import { useTripId } from "@/hooks/use-trip-id";
@@ -17,6 +24,8 @@ type TripTab = {
 const tabs: TripTab[] = [
   { label: "Overview", segment: "", icon: LayoutDashboard, exact: true },
   { label: "Preferences", segment: "/preferences", icon: SlidersHorizontal },
+  { label: "Recommendations", segment: "/recommendations", icon: Sparkles },
+  { label: "Compare", segment: "/compare", icon: Columns3 },
   { label: "Voting", segment: "/voting", icon: Vote },
 ];
 

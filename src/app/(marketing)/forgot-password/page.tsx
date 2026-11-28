@@ -1,11 +1,7 @@
 import type { Metadata } from "next";
 
-import {
-  AuthSetupNotice,
-  AuthShell,
-} from "@/components/auth/auth-shell";
 import { ForgotPasswordForm } from "@/components/auth/auth-forms";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { AuthShell } from "@/components/auth/auth-shell";
 
 export const metadata: Metadata = {
   title: "Reset password",
@@ -13,18 +9,13 @@ export const metadata: Metadata = {
 };
 
 export default function ForgotPasswordPage() {
-  const configured = hasSupabaseEnv();
-
   return (
     <AuthShell
       eyebrow="Account recovery"
       title="Forgot your password?"
       description="Enter the email on your account and we'll send a secure recovery link."
     >
-      <div className="space-y-5">
-        {!configured ? <AuthSetupNotice /> : null}
-        <ForgotPasswordForm configured={configured} />
-      </div>
+      <ForgotPasswordForm />
     </AuthShell>
   );
 }

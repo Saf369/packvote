@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import {
   ArrowLeft,
   Check,
@@ -21,13 +22,58 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
 
 export const metadata: Metadata = {
   title: "Join a trip",
   description:
     "Open your PackVote participant page with the trip code from your organizer.",
 };
+
+type JoinSearchParams = Promise<{ token?: string | string[] }>;
+
+async function JoinInviteCard({
+  searchParams,
+}: {
+  searchParams: JoinSearchParams;
+}) {
+  const params = await searchParams;
+  const token = typeof params.token === "string" ? params.token : undefined;
+
+  return (
+    <Card className="mt-8 max-w-md bg-card shadow-lg shadow-navy/5">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Ticket className="size-4 text-ocean" aria-hidden="true" />
+          Join a live trip
+        </CardTitle>
+        <CardDescription>
+          Paste the token from your invitation link. It is verified on
+          the server and stored as a SHA-256 hash.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <InviteTokenForm initialToken={token} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function JoinInviteFallback() {
+  return (
+    <Card className="mt-8 max-w-md bg-card shadow-lg shadow-navy/5">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Ticket className="size-4 text-ocean" aria-hidden="true" />
+          Join a live trip
+        </CardTitle>
+        <CardDescription>Preparing your invitation link…</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <p className="text-sm text-muted-foreground">Loading invitation…</p>
+      </CardContent>
+    </Card>
+  );
+}
 
 const steps = [
   {
@@ -47,9 +93,11 @@ const steps = [
   },
 ] as const;
 
-export default function JoinPage() {
-  const configured = hasSupabaseEnv();
-
+export default function JoinPage({
+  searchParams,
+}: {
+  searchParams: JoinSearchParams;
+}) {
   return (
     <section className="relative overflow-hidden py-16 sm:py-24">
       <div
@@ -84,21 +132,9 @@ export default function JoinPage() {
               live trip, or explore the participant layout with a preview code.
             </p>
 
-            <Card className="mt-8 max-w-md bg-card shadow-lg shadow-navy/5">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Ticket className="size-4 text-ocean" aria-hidden="true" />
-                  Join a live trip
-                </CardTitle>
-                <CardDescription>
-                  Paste the token from your invitation link. It is verified on
-                  the server and stored as a SHA-256 hash.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <InviteTokenForm configured={configured} />
-              </CardContent>
-            </Card>
+            <Suspense fallback={<JoinInviteFallback />}>
+              <JoinInviteCard searchParams={searchParams} />
+            </Suspense>
 
             <Card className="mt-4 max-w-md bg-card">
               <CardHeader>
@@ -119,8 +155,8 @@ export default function JoinPage() {
                 aria-hidden="true"
               />
               <p className="max-w-md leading-5">
-                Live participant access is scoped to one trip by row-level
-                security. Your token never grants access to another group.
+                Live participant access is scoped to one trip by server-side
+                authorization. Your token never grants access to another group.
               </p>
             </div>
           </div>

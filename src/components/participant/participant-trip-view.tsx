@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback } from "react";
 import {
   ArrowRight,
   CalendarDays,
@@ -9,9 +11,13 @@ import {
   Hash,
   Info,
   ListOrdered,
+  Lock,
   Sparkles,
   Users,
 } from "lucide-react";
+
+import { PublishedShortlist } from "@/components/participant/published-shortlist";
+import { TripRoomPresence } from "@/components/participant/trip-room-presence";
 import { CopyButton } from "@/components/shared/copy-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,33 +31,71 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useTripId } from "@/hooks/use-trip-id";
+import type { RoomEvent } from "@/lib/realtime/types";
+import type { ParticipantShortlist } from "@/lib/shortlist/types";
 
-const journey = [
-  {
-    icon: Users,
-    title: "Join",
-    description: "Open the organizer's link and confirm you're in.",
-    state: "Ready",
-  },
-  {
-    icon: CalendarDays,
-    title: "Share preferences",
-    description: "Add dates, budget, and the vibe you want.",
-    state: "Next",
-  },
-  {
-    icon: ListOrdered,
-    title: "Rank and vote",
-    description: "Help choose the destination the group can agree on.",
-    state: "Later",
-  },
-] as const;
-
-export function ParticipantTripView() {
+export function ParticipantTripView({
+  tripName = "Your trip",
+  preferenceStatus = "none",
+  collectionClosed = false,
+  shortlist = null,
+}: {
+  tripName?: string;
+  preferenceStatus?: "none" | "draft" | "submitted";
+  collectionClosed?: boolean;
+  shortlist?: ParticipantShortlist | null;
+}) {
   const tripId = useTripId();
+  const router = useRouter();
+  const handleRoomEvent = useCallback(
+    (event: RoomEvent) => {
+      if (
+        event.type === "shortlist_published" ||
+        event.type === "shortlist_updated"
+      ) {
+        router.refresh();
+      }
+    },
+    [router],
+  );
   const participantPath = `/trip/${encodeURIComponent(tripId)}`;
+  const surveyPath = `/trip/${encodeURIComponent(tripId)}/preferences`;
   const fullParticipantLink = () =>
     `${window.location.origin}${participantPath}`;
+
+  const preferenceState = collectionClosed
+    ? "Closed"
+    : preferenceStatus === "submitted"
+      ? "Done"
+      : preferenceStatus === "draft"
+        ? "In progress"
+        : "Ready";
+
+  const journey = [
+    {
+      icon: Users,
+      title: "Join",
+      description: "You are in. This link is your private entry point.",
+      state: "Done",
+      complete: true,
+    },
+    {
+      icon: CalendarDays,
+      title: "Share preferences",
+      description: "Add your budget, dates, destinations, and travel style.",
+      state: preferenceState,
+      complete: preferenceStatus === "submitted",
+    },
+    {
+      icon: ListOrdered,
+      title: shortlist ? "Review shortlist" : "Rank and vote",
+      description: shortlist
+        ? "The organizer published the final destinations below."
+        : "Help choose the destination the group can agree on.",
+      state: shortlist ? "Live" : "Later",
+      complete: Boolean(shortlist),
+    },
+  ] as const;
 
   return (
     <div className="space-y-6">
@@ -59,14 +103,15 @@ export function ParticipantTripView() {
         <div>
           <Badge variant="secondary" className="gap-1 text-[0.65rem]">
             <Sparkles className="size-3" aria-hidden="true" />
-            Trip code {tripId}
+            {tripName}
           </Badge>
           <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
             You&apos;re in the right place.
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            This is the calm, no-account participant view. Your organizer is
-            still setting up the plan, so there&apos;s nothing to vote on yet.
+            This is your calm, no-account participant space. Share your travel
+            preferences first; ranking and voting open after the organizer
+            publishes the shortlist.
           </p>
         </div>
         <CopyButton
@@ -76,27 +121,44 @@ export function ParticipantTripView() {
         />
       </div>
 
-      <Alert className="border-ocean/25 bg-ocean/5">
-        <Info aria-hidden="true" />
-        <AlertTitle>Phase 1 preview</AlertTitle>
+      <Alert
+        className={
+          collectionClosed
+            ? "border-destructive/25 bg-destructive/5"
+            : "border-ocean/25 bg-ocean/5"
+        }
+      >
+        {collectionClosed ? (
+          <Lock aria-hidden="true" />
+        ) : (
+          <Info aria-hidden="true" />
+        )}
+        <AlertTitle>
+          {collectionClosed
+            ? "Preference collection is closed"
+            : preferenceStatus === "submitted"
+              ? "Preferences submitted"
+              : "Your preferences are waiting"}
+        </AlertTitle>
         <AlertDescription>
-          This route is fully navigable, but live trip data and participant
-          permissions are not connected yet. The empty state below is accurate,
-          not a loading failure.
+          {collectionClosed
+            ? "The organizer has locked submissions. Contact them if you need to change an answer."
+            : preferenceStatus === "submitted"
+              ? "You can still edit your answers while collection is open."
+              : "The survey takes a few minutes. You can save a draft and return at any time."}
         </AlertDescription>
       </Alert>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        {journey.map((step, index) => {
+        {journey.map((step) => {
           const Icon = step.icon;
-          const complete = index === 0;
           return (
             <Card key={step.title} className="bg-card">
               <CardContent>
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={`flex size-10 items-center justify-center rounded-xl ring-1 ${
-                      complete
+                      step.complete
                         ? "bg-success/10 text-success ring-success/20"
                         : "bg-secondary text-secondary-foreground ring-border"
                     }`}
@@ -104,10 +166,10 @@ export function ParticipantTripView() {
                     <Icon className="size-4" aria-hidden="true" />
                   </span>
                   <Badge
-                    variant={complete ? "secondary" : "outline"}
+                    variant={step.complete ? "secondary" : "outline"}
                     className="text-[0.6rem]"
                   >
-                    {complete ? (
+                    {step.complete ? (
                       <Check className="size-2.5" aria-hidden="true" />
                     ) : null}
                     {step.state}
@@ -123,13 +185,31 @@ export function ParticipantTripView() {
         })}
       </div>
 
+      {tripId !== "preview" ? (
+        <TripRoomPresence tripId={tripId} onEvent={handleRoomEvent} />
+      ) : null}
+
+      {shortlist ? (
+        <PublishedShortlist shortlist={shortlist} />
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Destinations are still private</CardTitle>
+            <CardDescription>
+              The organizer has not published the shortlist yet. You will see
+              it here as soon as it goes live.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
       <EmptyState
         icon={Compass}
-        title="The plan isn't published yet"
-        description="When your organizer adds destinations and opens a voting round, this page will show the shortlist, your ballot, and the result. For now, you can share the trip link or explore how PackVote works."
+        title={preferenceStatus === "submitted" ? "Nice work" : "Ready when you are"}
+        description="Your answers help the organizer build a shortlist that fits the whole group. Nothing is shared beyond your own answers and the organizer."
         action={
-          <Button className="rounded-full" render={<Link href="/join" />}>
-            Join with another code
+          <Button className="rounded-full" render={<Link href={surveyPath} />}>
+            {preferenceStatus === "submitted" ? "View preferences" : "Share preferences"}
             <ArrowRight data-icon="inline-end" aria-hidden="true" />
           </Button>
         }
@@ -137,9 +217,9 @@ export function ParticipantTripView() {
           <Button
             variant="outline"
             className="rounded-full"
-            render={<Link href="/#how-it-works" />}
+            render={<Link href="/join" />}
           >
-            How PackVote works
+            Join with another code
           </Button>
         }
         className="bg-card"
@@ -150,7 +230,7 @@ export function ParticipantTripView() {
           <div className="flex items-center justify-between gap-2">
             <CardTitle>Trip link</CardTitle>
             <Badge variant="secondary" className="text-[0.6rem]">
-              Preview
+              Live
             </Badge>
           </div>
           <CardDescription>

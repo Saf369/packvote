@@ -1,0 +1,13 @@
+NEXTJS_ENV=development
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+
+# Optional; local-only values. Never commit real credentials.
+# AUTH_EMAIL_WEBHOOK_URL=
+# AUTH_EMAIL_WEBHOOK_TOKEN=
+# GEMINI_API_KEY=
+
+# Non-secret Phase 6 defaults are in wrangler.jsonc. Override locally if needed.
+# AI_MODEL=gemini-2.5-flash
+# AI_PROMPT_NAME=destination_recommendations
+# AI_PROMPT_VERSION=
+# AI_PROMPT_VARIANT=

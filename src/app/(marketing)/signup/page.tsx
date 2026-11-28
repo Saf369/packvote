@@ -1,11 +1,7 @@
 import type { Metadata } from "next";
 
-import {
-  AuthSetupNotice,
-  AuthShell,
-} from "@/components/auth/auth-shell";
 import { SignUpForm } from "@/components/auth/auth-forms";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { AuthShell } from "@/components/auth/auth-shell";
 
 export const metadata: Metadata = {
   title: "Create account",
@@ -13,18 +9,13 @@ export const metadata: Metadata = {
 };
 
 export default function SignupPage() {
-  const configured = hasSupabaseEnv();
-
   return (
     <AuthShell
       eyebrow="Get started"
       title="Create your account"
-      description="Your profile is created securely from your Supabase account — no client-supplied user IDs."
+      description="Your profile is stored in D1 with a salted password hash — no client-supplied user IDs."
     >
-      <div className="space-y-5">
-        {!configured ? <AuthSetupNotice /> : null}
-        <SignUpForm configured={configured} />
-      </div>
+      <SignUpForm />
     </AuthShell>
   );
 }

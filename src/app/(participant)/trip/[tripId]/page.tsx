@@ -3,7 +3,10 @@ import { Suspense } from "react";
 
 import { ParticipantTripView } from "@/components/participant/participant-trip-view";
 import { PageSkeleton } from "@/components/shared/page-skeleton";
-import { requireParticipantContext } from "@/lib/auth/participant";
+import {
+  getParticipantPreferences,
+  getParticipantShortlist,
+} from "@/lib/auth/participant";
 
 export const metadata: Metadata = {
   title: "Trip participant view",
@@ -33,8 +36,20 @@ async function ParticipantTripContent({
   params: Promise<{ tripId: string }>;
 }) {
   const { tripId } = await params;
-  if (tripId !== "preview") {
-    await requireParticipantContext(tripId);
+  if (tripId === "preview") {
+    return <ParticipantTripView tripName="Sample trip" />;
   }
-  return <ParticipantTripView />;
+
+  const [context, shortlist] = await Promise.all([
+    getParticipantPreferences(tripId),
+    getParticipantShortlist(tripId),
+  ]);
+  return (
+    <ParticipantTripView
+      tripName={context.trip.name}
+      preferenceStatus={context.preference?.status ?? "none"}
+      collectionClosed={Boolean(context.trip.preferencesClosedAt)}
+      shortlist={shortlist}
+    />
+  );
 }

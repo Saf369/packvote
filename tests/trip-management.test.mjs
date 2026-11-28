@@ -5,15 +5,15 @@ import { test } from "node:test";
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 
-test("trip migration adds real management fields and lifecycle validation", () => {
-  const migration = read("supabase/migrations/0003_trip_management.sql");
+test("D1 migration defines the complete trip lifecycle and constraints", () => {
+  const migration = read("migrations/0000_initial.sql");
 
   for (const field of [
     "preferred_destinations",
     "additional_requirements",
     "archived_at",
   ]) {
-    assert.match(migration, new RegExp(`add column if not exists ${field}`));
+    assert.match(migration, new RegExp(`\`${field}\``));
   }
 
   for (const status of [
@@ -28,16 +28,10 @@ test("trip migration adds real management fields and lifecycle validation", () =
     assert.match(migration, new RegExp(`'${status}'`));
   }
 
-  assert.match(
-    migration,
-    /create or replace function public\.is_valid_trip_status_transition/,
-  );
-  assert.match(
-    migration,
-    /create trigger validate_trip_status_transition/,
-  );
-  assert.match(migration, /Unarchive this trip before changing its status/);
-  assert.match(migration, /trips_archived_at_idx/);
+  const triggers = read("migrations/0001_triggers.sql");
+  assert.match(triggers, /CREATE TRIGGER trips_validate_status_transition/);
+  assert.match(triggers, /Unarchive this trip before changing its status/);
+  assert.match(triggers, /CREATE TRIGGER votes_validate_trip/);
 });
 
 test("server transition map matches the lifecycle and blocks invalid jumps", () => {
@@ -66,8 +60,9 @@ test("trip actions implement full CRUD with organizer checks and revalidation", 
   assert.match(actions, /requireOrganizerTrip\(/);
   assert.match(actions, /canTransitionTripStatus\(/);
   assert.match(actions, /revalidatePath\("\/dashboard"\)/);
-  assert.match(actions, /redirect\(`\/trips\/\$\{data\.id\}`\)/);
-  assert.match(actions, /\.eq\("organizer_id", user\.id\)/);
+  assert.match(actions, /redirect\(`\/trips\/\$\{tripId\}`\)/);
+  assert.match(actions, /eq\(trips\.organizerId, user\.id\)/);
+  assert.match(actions, /notifyVotingClosed\(parsed\.data\.tripId\)/);
 });
 
 test("trip validation covers dates, budgets, categories, and useful errors", () => {
@@ -82,7 +77,7 @@ test("trip validation covers dates, budgets, categories, and useful errors", () 
   assert.match(validation, /TRIP_CATEGORIES/);
 });
 
-test("dashboard and details render Supabase-backed data", () => {
+test("dashboard and details render D1-backed data", () => {
   const dashboard = read("src/app/(dashboard)/dashboard/page.tsx");
   for (const label of [
     "Total trips",
@@ -107,18 +102,20 @@ test("dashboard and details render Supabase-backed data", () => {
   assert.match(details, /tripId === "preview"/);
 });
 
-test("SQL trip permission script exercises CRUD and authorization", () => {
-  const sql = read("supabase/tests/trip_management.sql");
-  for (const assertion of [
-    "new trip must start as an unarchived draft",
-    "draft -> collecting must be allowed",
-    "invalid transition must leave the status unchanged",
-    "another organizer must not edit the trip",
-    "another organizer must not delete the trip",
-    "another organizer must not change trip status",
-    "participant updated trip configuration",
-    "organizer must be able to delete their trip",
-  ]) {
-    assert.match(sql, new RegExp(assertion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  }
+test("Drizzle is the only application query layer", () => {
+  const dbIndex = read("src/lib/db/index.ts");
+  assert.match(dbIndex, /from "drizzle-orm\/d1"/);
+  assert.match(dbIndex, /drizzle\(database, \{ schema \}\)/);
+
+  const dal = read("src/lib/auth/dal.ts");
+  assert.match(dal, /db\s*\.select\(\)/);
+  assert.match(dal, /eq\(trips\.organizerId, user\.id\)/);
+
+  const actions = read("src/app/actions/trips.ts");
+  assert.match(actions, /db\s*\.update\(trips\)/);
+  assert.match(actions, /db\s*\.insert\(trips\)/);
+
+  const participant = read("src/lib/auth/participant.ts");
+  assert.match(participant, /eq\(participants\.accessTokenHash, tokenHash\)/);
+  assert.match(participant, /eq\(participants\.tripId, tripId\)/);
 });

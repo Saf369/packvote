@@ -1,18 +1,31 @@
 import "server-only";
 
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 
-import { hasSupabaseEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
+import { getDb } from "@/lib/db";
+import {
+  aiUsage,
+  destinations,
+  invitations,
+  participants,
+  preferences,
+  trips,
+  votes,
+  type Trip,
+} from "@/lib/db/schema";
+import { getSessionUser, type SessionUser } from "@/lib/auth/session";
+import { buildComparisonRows } from "@/lib/shortlist/comparison.mjs";
+import type { ComparisonRow } from "@/lib/shortlist/types";
+import type {
+  RecommendationDashboardData,
+  RecommendationGeneration,
+  RecommendationRecord,
+} from "@/lib/ai/types";
 import { tripStatusLabel } from "@/lib/trips/status";
 
-export type CurrentUser = {
-  id: string;
-  email: string;
-  fullName: string;
-  avatarUrl: string | null;
-};
+export type CurrentUser = SessionUser;
 
 export type OrganizerTrip = {
   id: string;
@@ -64,45 +77,62 @@ export type TripDetails = TripSummary & {
   votingDetail: string;
 };
 
-type ParticipantRow = {
-  id: string;
-  status: string;
-  joined_at: string | null;
-  preferences?: Array<{ id: string }> | null;
-};
+export type ParticipantInvitationState =
+  | "active"
+  | "expired"
+  | "revoked"
+  | "none";
 
-type TripRow = {
+export type ParticipantRecord = {
   id: string;
   name: string;
-  description: string | null;
-  starting_location: string | null;
-  budget_min: number | string;
-  budget_max: number | string;
-  start_date: string | null;
-  end_date: string | null;
-  participant_limit: number;
-  preferred_destinations: string[] | null;
-  additional_requirements: string | null;
-  status: string;
-  archived_at: string | null;
-  created_at: string;
-  updated_at: string;
-  participants?: ParticipantRow[] | null;
-  destinations?: Array<{ id: string; status: string }> | null;
-  votes?: Array<{ id: string; participant_id: string }> | null;
-  ai_usage?: Array<{ id: string; status: string }> | null;
+  email: string | null;
+  status: "invited" | "joined" | "declined";
+  joinedAt: string | null;
+  invitationId: string | null;
+  invitationExpiresAt: string | null;
+  invitationState: ParticipantInvitationState;
 };
 
-function joinedParticipants(trip: TripRow): ParticipantRow[] {
-  return (trip.participants ?? []).filter(
-    (participant) => participant.status === "joined",
-  );
+export type PreferenceParticipantRecord = {
+  id: string;
+  name: string;
+  email: string | null;
+  joinedAt: string | null;
+  preferenceStatus: "submitted" | "draft" | "none";
+  submittedAt: string | null;
+  updatedAt: string | null;
+};
+
+export type PreferenceDashboardData = {
+  tripId: string;
+  tripName: string;
+  tripStatus: string;
+  archivedAt: string | null;
+  closedAt: string | null;
+  total: number;
+  submitted: number;
+  pending: number;
+  participants: PreferenceParticipantRecord[];
+};
+
+type TripWithParticipants = Trip & {
+  participants: Array<{
+    id: string;
+    status: string;
+    joinedAt: string | null;
+    hasSubmittedPreferences: boolean;
+  }>;
+};
+
+function joinedParticipants(trip: TripWithParticipants) {
+  return trip.participants.filter((participant) => participant.status === "joined");
 }
 
-function surveyCounts(trip: TripRow) {
+function surveyCounts(trip: TripWithParticipants) {
   const joined = joinedParticipants(trip);
   const completed = joined.filter(
-    (participant) => (participant.preferences?.length ?? 0) > 0,
+    (participant) => participant.hasSubmittedPreferences,
   ).length;
   return {
     joinedParticipants: joined.length,
@@ -111,70 +141,89 @@ function surveyCounts(trip: TripRow) {
   };
 }
 
-function toEditableTrip(trip: TripRow): EditableTrip {
+function toEditableTrip(trip: Trip): EditableTrip {
   return {
     id: trip.id,
     name: trip.name,
-    description: trip.description ?? "",
-    startingLocation: trip.starting_location ?? "",
-    budgetMin: Number(trip.budget_min ?? 0),
-    budgetMax: Number(trip.budget_max ?? 0),
-    startDate: trip.start_date,
-    endDate: trip.end_date,
-    participantLimit: trip.participant_limit,
-    preferredDestinations: trip.preferred_destinations ?? [],
-    additionalRequirements: trip.additional_requirements ?? "",
+    description: trip.description,
+    startingLocation: trip.startingLocation,
+    budgetMin: Number(trip.budgetMin),
+    budgetMax: Number(trip.budgetMax),
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    participantLimit: trip.participantLimit,
+    preferredDestinations: trip.preferredDestinations ?? [],
+    additionalRequirements: trip.additionalRequirements,
     status: trip.status,
-    archivedAt: trip.archived_at,
+    archivedAt: trip.archivedAt,
   };
 }
 
-function toSummary(trip: TripRow): TripSummary {
+function toSummary(trip: TripWithParticipants): TripSummary {
   return {
     ...toEditableTrip(trip),
-    updatedAt: trip.updated_at,
+    updatedAt: trip.updatedAt,
     ...surveyCounts(trip),
   };
 }
 
-const tripSelect = `
-  id, name, description, starting_location, budget_min, budget_max,
-  start_date, end_date, participant_limit, preferred_destinations,
-  additional_requirements, status, archived_at, created_at, updated_at,
-  participants(id, status, joined_at, preferences(id))
-`;
+async function loadOrganizerTrips(
+  organizerId: string,
+  tripId?: string,
+): Promise<TripWithParticipants[]> {
+  const db = await getDb();
+  const filter = tripId
+    ? and(eq(trips.organizerId, organizerId), eq(trips.id, tripId))
+    : eq(trips.organizerId, organizerId);
+  const rows = await db
+    .select()
+    .from(trips)
+    .where(filter)
+    .orderBy(desc(trips.updatedAt));
 
-/** Verifies the JWT on every call; never trusts the cookie's user object. */
+  if (rows.length === 0) return [];
+
+  const tripIds = rows.map((row) => row.id);
+  const participantRows = await db
+    .select()
+    .from(participants)
+    .where(inArray(participants.tripId, tripIds));
+  const preferenceRows = participantRows.length
+    ? await db
+        .select({
+          participantId: preferences.participantId,
+          status: preferences.status,
+        })
+        .from(preferences)
+        .where(
+          inArray(
+            preferences.participantId,
+            participantRows.map((participant) => participant.id),
+          ),
+        )
+    : [];
+  const submittedPreferences = new Set(
+    preferenceRows
+      .filter((row) => row.status === "submitted")
+      .map((row) => row.participantId),
+  );
+
+  return rows.map((row) => ({
+    ...row,
+    participants: participantRows
+      .filter((participant) => participant.tripId === row.id)
+      .map((participant) => ({
+        id: participant.id,
+        status: participant.status,
+        joinedAt: participant.joinedAt,
+        hasSubmittedPreferences: submittedPreferences.has(participant.id),
+      })),
+  }));
+}
+
+/** Verifies the D1 session on every call; never trusts a client-supplied user id. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  if (!hasSupabaseEnv()) return null;
-
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getClaims();
-
-  if (error || !data?.claims?.sub) return null;
-
-  const userId = data.claims.sub;
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id, full_name, email, avatar_url")
-    .eq("id", userId)
-    .maybeSingle();
-
-  if (profileError || !profile) {
-    return {
-      id: userId,
-      email: String(data.claims.email ?? ""),
-      fullName: String(data.claims.full_name ?? "Traveler"),
-      avatarUrl: null,
-    };
-  }
-
-  return {
-    id: profile.id,
-    email: profile.email,
-    fullName: profile.full_name,
-    avatarUrl: profile.avatar_url,
-  };
+  return getSessionUser();
 });
 
 export async function requireUser(): Promise<CurrentUser> {
@@ -183,115 +232,411 @@ export async function requireUser(): Promise<CurrentUser> {
   return user;
 }
 
-/** Server-side ownership check independent of RLS. */
+/** Server-side ownership check independent of any database policy layer. */
 export async function requireOrganizerTrip(tripId: string): Promise<{
   id: string;
   name: string;
   status: string;
   archivedAt: string | null;
+  preferencesClosedAt: string | null;
+  shortlistPublishedAt: string | null;
+  shortlistPublishedBy: string | null;
+  shortlistVersion: number;
+  participantLimit: number;
+  startingLocation: string;
+  budgetMin: number;
+  budgetMax: number;
+  startDate: string | null;
+  endDate: string | null;
+  preferredDestinations: string[];
+  additionalRequirements: string;
 }> {
   const user = await requireUser();
-
   if (!isValidUuid(tripId)) notFound();
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .select("id, name, status, archived_at")
-    .eq("id", tripId)
-    .eq("organizer_id", user.id)
-    .maybeSingle();
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: trips.id,
+      name: trips.name,
+      status: trips.status,
+      archivedAt: trips.archivedAt,
+      preferencesClosedAt: trips.preferencesClosedAt,
+      shortlistPublishedAt: trips.shortlistPublishedAt,
+      shortlistPublishedBy: trips.shortlistPublishedBy,
+      shortlistVersion: trips.shortlistVersion,
+      participantLimit: trips.participantLimit,
+      startingLocation: trips.startingLocation,
+      budgetMin: trips.budgetMin,
+      budgetMax: trips.budgetMax,
+      startDate: trips.startDate,
+      endDate: trips.endDate,
+      preferredDestinations: trips.preferredDestinations,
+      additionalRequirements: trips.additionalRequirements,
+    })
+    .from(trips)
+    .where(and(eq(trips.id, tripId), eq(trips.organizerId, user.id)))
+    .limit(1);
 
-  if (error || !data) notFound();
-  return {
-    id: data.id,
-    name: data.name,
-    status: data.status,
-    archivedAt: data.archived_at,
-  };
+  const trip = rows[0];
+  if (!trip) notFound();
+  return trip;
 }
+
+/** Organizer-scoped participant and invitation rows for the trip workspace. */
+export const getTripParticipants = cache(
+  async (tripId: string): Promise<ParticipantRecord[]> => {
+    const trip = await requireOrganizerTrip(tripId);
+    const db = await getDb();
+    const rows = await db
+      .select({
+        id: participants.id,
+        name: participants.name,
+        email: participants.email,
+        status: participants.status,
+        joinedAt: participants.joinedAt,
+        invitationId: invitations.id,
+        invitationExpiresAt: invitations.expiresAt,
+        invitationRevokedAt: invitations.revokedAt,
+      })
+      .from(participants)
+      .leftJoin(
+        invitations,
+        and(
+          eq(invitations.tokenHash, participants.accessTokenHash),
+          eq(invitations.tripId, trip.id),
+        ),
+      )
+      .where(eq(participants.tripId, trip.id))
+      .orderBy(desc(participants.joinedAt), participants.name);
+
+    const now = Date.now();
+    return rows.map((row) => {
+      let invitationState: ParticipantInvitationState = "none";
+      if (row.invitationId) {
+        if (row.invitationRevokedAt) {
+          invitationState = "revoked";
+        } else if (
+          row.invitationExpiresAt &&
+          new Date(row.invitationExpiresAt).getTime() <= now
+        ) {
+          invitationState = "expired";
+        } else {
+          invitationState = "active";
+        }
+      }
+
+      return {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        status: row.status as ParticipantRecord["status"],
+        joinedAt: row.joinedAt,
+        invitationId: row.invitationId,
+        invitationExpiresAt: row.invitationExpiresAt,
+        invitationState,
+      };
+    });
+  },
+);
+
+/** Organizer-only collection state. Never exposes individual survey answers. */
+export const getPreferenceDashboard = cache(
+  async (tripId: string): Promise<PreferenceDashboardData> => {
+    const trip = await requireOrganizerTrip(tripId);
+    const db = await getDb();
+    const rows = await db
+      .select({
+        id: participants.id,
+        name: participants.name,
+        email: participants.email,
+        joinedAt: participants.joinedAt,
+        preferenceStatus: preferences.status,
+        submittedAt: preferences.submittedAt,
+        updatedAt: preferences.updatedAt,
+      })
+      .from(participants)
+      .leftJoin(preferences, eq(preferences.participantId, participants.id))
+      .where(
+        and(
+          eq(participants.tripId, trip.id),
+          eq(participants.status, "joined"),
+        ),
+      )
+      .orderBy(participants.name);
+
+    const participantRows: PreferenceParticipantRecord[] = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      joinedAt: row.joinedAt,
+      preferenceStatus:
+        row.preferenceStatus === "submitted"
+          ? "submitted"
+          : row.preferenceStatus === "draft"
+            ? "draft"
+            : "none",
+      submittedAt: row.submittedAt,
+      updatedAt: row.updatedAt,
+    }));
+    const submitted = participantRows.filter(
+      (participant) => participant.preferenceStatus === "submitted",
+    ).length;
+
+    return {
+      tripId: trip.id,
+      tripName: trip.name,
+      tripStatus: trip.status,
+      archivedAt: trip.archivedAt,
+      closedAt: trip.preferencesClosedAt,
+      total: participantRows.length,
+      submitted,
+      pending: participantRows.length - submitted,
+      participants: participantRows,
+    };
+  },
+);
+
+/** Organizer-only recommendation state. Aggregate metadata only; no survey answers. */
+export const getRecommendationDashboard = cache(
+  async (tripId: string): Promise<RecommendationDashboardData> => {
+    const trip = await requireOrganizerTrip(tripId);
+    const db = await getDb();
+    const [participantRows, destinationRows, generationRows] = await Promise.all([
+      db
+        .select({ status: preferences.status })
+        .from(participants)
+        .leftJoin(preferences, eq(preferences.participantId, participants.id))
+        .where(
+          and(eq(participants.tripId, trip.id), eq(participants.status, "joined")),
+        ),
+      db
+        .select({
+          id: destinations.id,
+          name: destinations.name,
+          region: destinations.region,
+          country: destinations.country,
+          description: destinations.description,
+          estimatedBudget: destinations.estimatedBudget,
+          compatibilityScore: destinations.compatibilityScore,
+          activities: destinations.activities,
+          accommodationOptions: destinations.accommodationOptions,
+          pros: destinations.pros,
+          cons: destinations.cons,
+          suitabilityExplanation: destinations.suitabilityExplanation,
+          scoreBreakdown: destinations.scoreBreakdown,
+          potentialConflicts: destinations.potentialConflicts,
+          status: destinations.status,
+          acceptedAt: destinations.acceptedAt,
+          publishedAt: destinations.publishedAt,
+          manual: destinations.manual,
+          generatedAt: aiUsage.createdAt,
+          promptVersion: aiUsage.promptVersion,
+          promptVariant: aiUsage.abVariant,
+          model: aiUsage.model,
+        })
+        .from(destinations)
+        .leftJoin(aiUsage, eq(destinations.generationId, aiUsage.id))
+        .where(eq(destinations.tripId, trip.id))
+        .orderBy(desc(destinations.compatibilityScore), destinations.name),
+      db
+        .select({
+          id: aiUsage.id,
+          status: aiUsage.status,
+          promptName: aiUsage.promptName,
+          promptVersion: aiUsage.promptVersion,
+          promptVariant: aiUsage.abVariant,
+          promptSelection: aiUsage.promptSelection,
+          model: aiUsage.model,
+          inputTokens: aiUsage.inputTokens,
+          outputTokens: aiUsage.outputTokens,
+          estimatedCost: aiUsage.estimatedCost,
+          latencyMs: aiUsage.latencyMs,
+          attempts: aiUsage.attempts,
+          errorMessage: aiUsage.errorMessage,
+          createdAt: aiUsage.createdAt,
+          destinationCount: sql<number>`count(${destinations.id})`,
+        })
+        .from(aiUsage)
+        .leftJoin(destinations, eq(destinations.generationId, aiUsage.id))
+        .where(eq(aiUsage.tripId, trip.id))
+        .groupBy(aiUsage.id)
+        .orderBy(desc(aiUsage.createdAt))
+        .limit(1),
+    ]);
+
+    const submitted = participantRows.filter(
+      (row) => row.status === "submitted",
+    ).length;
+    const total = participantRows.length;
+    const complete = total > 0 && submitted === total;
+    const closed = Boolean(trip.preferencesClosedAt);
+    const lockedLifecycle = trip.status === "voting" || trip.status === "completed";
+    const canGenerate =
+      !trip.archivedAt &&
+      !lockedLifecycle &&
+      !trip.shortlistPublishedAt &&
+      submitted > 0 &&
+      (complete || closed);
+
+    let reason = "Ready to generate recommendations.";
+    if (trip.archivedAt) reason = "Unarchive this trip before generating recommendations.";
+    else if (lockedLifecycle) reason = "Voting has started; open a new round before regenerating.";
+    else if (trip.shortlistPublishedAt) reason = "Unpublish the shortlist before regenerating destinations.";
+    else if (submitted === 0) reason = "No submitted preferences are available yet.";
+    else if (!complete && !closed) {
+      reason = `${total - submitted} traveler${total - submitted === 1 ? "" : "s"} still need to submit, or close collection.`;
+    }
+
+    const recommendations: RecommendationRecord[] = destinationRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      region: row.region,
+      country: row.country,
+      description: row.description,
+      estimatedCostPerPerson: Number(row.estimatedBudget),
+      activities: row.activities ?? [],
+      accommodationOptions: row.accommodationOptions ?? [],
+      advantages: row.pros ?? [],
+      disadvantages: row.cons ?? [],
+      potentialConflicts: row.potentialConflicts ?? [],
+      suitabilityExplanation: row.suitabilityExplanation,
+      compatibilityScore: Number(row.compatibilityScore),
+      scoreBreakdown: (row.scoreBreakdown ?? null) as RecommendationRecord["scoreBreakdown"],
+      status: row.status,
+      acceptedAt: row.acceptedAt,
+      publishedAt: row.publishedAt,
+      isManual: Boolean(row.manual),
+      generatedAt: row.generatedAt ?? null,
+      promptVersion: row.promptVersion ?? null,
+      promptVariant: row.promptVariant ?? null,
+      model: row.model ?? null,
+    }));
+
+    const latestRow = generationRows[0];
+    const latestGeneration: RecommendationGeneration | null = latestRow
+      ? {
+          id: latestRow.id,
+          status: latestRow.status,
+          promptName: latestRow.promptName,
+          promptVersion: latestRow.promptVersion,
+          promptVariant: latestRow.promptVariant,
+          promptSelection: latestRow.promptSelection,
+          model: latestRow.model,
+          inputTokens: latestRow.inputTokens,
+          outputTokens: latestRow.outputTokens,
+          estimatedCost: Number(latestRow.estimatedCost),
+          latencyMs: latestRow.latencyMs,
+          attempts: latestRow.attempts,
+          errorMessage: latestRow.errorMessage,
+          createdAt: latestRow.createdAt,
+          destinationCount: Number(latestRow.destinationCount),
+        }
+      : null;
+
+    return {
+      tripId: trip.id,
+      tripName: trip.name,
+      tripStatus: trip.status,
+      archivedAt: trip.archivedAt,
+      startingLocation: trip.startingLocation,
+      readiness: {
+        canGenerate,
+        complete,
+        closed,
+        submitted,
+        total,
+        reason,
+      },
+      recommendations,
+      acceptedCount: recommendations.filter((item) => item.acceptedAt).length,
+      shortlist: {
+        publishedAt: trip.shortlistPublishedAt,
+        publishedBy: trip.shortlistPublishedBy,
+        version: trip.shortlistVersion,
+        publishedCount: recommendations.filter((item) => item.publishedAt).length,
+      },
+      latestGeneration,
+    };
+  },
+);
+
+/** Organizer-only comparison projection; rejected candidates are excluded. */
+export const getOrganizerComparison = cache(
+  async (
+    tripId: string,
+  ): Promise<{
+    tripId: string;
+    tripName: string;
+    tripStatus: string;
+    archivedAt: string | null;
+    destinations: ComparisonRow[];
+    shortlist: {
+      publishedAt: string | null;
+      publishedBy: string | null;
+      version: number;
+      publishedCount: number;
+    };
+  }> => {
+    const dashboard = await getRecommendationDashboard(tripId);
+    return {
+      tripId: dashboard.tripId,
+      tripName: dashboard.tripName,
+      tripStatus: dashboard.tripStatus,
+      archivedAt: dashboard.archivedAt,
+      shortlist: dashboard.shortlist,
+      destinations: buildComparisonRows(
+        dashboard.recommendations.filter((item) => item.status !== "rejected"),
+      ),
+    };
+  },
+);
 
 export async function getEditableTrip(tripId: string): Promise<EditableTrip> {
   const user = await requireUser();
   if (!isValidUuid(tripId)) notFound();
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .select(tripSelect)
-    .eq("id", tripId)
-    .eq("organizer_id", user.id)
-    .maybeSingle();
-
-  if (error || !data) notFound();
-  return toEditableTrip(data as unknown as TripRow);
+  const rows = await loadOrganizerTrips(user.id, tripId);
+  const trip = rows[0];
+  if (!trip) notFound();
+  return toEditableTrip(trip);
 }
 
 export const getOrganizerTrips = cache(
   async (): Promise<OrganizerTrip[]> => {
     const user = await requireUser();
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("trips")
-      .select("id, name, status, participants(count)")
-      .eq("organizer_id", user.id)
-      .order("updated_at", { ascending: false });
-
-    if (error || !data) return [];
-
-    return data.map((trip) => ({
+    const rows = await loadOrganizerTrips(user.id);
+    return rows.map((trip) => ({
       id: trip.id,
       name: trip.name,
       status: trip.status,
-      participantCount: Array.isArray(trip.participants)
-        ? (trip.participants[0]?.count ?? 0)
-        : 0,
+      participantCount: trip.participants.length,
     }));
   },
 );
 
 export const getDashboardData = cache(async (): Promise<DashboardData> => {
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("trips")
-    .select(tripSelect)
-    .eq("organizer_id", user.id)
-    .order("updated_at", { ascending: false });
-
-  if (error || !data) {
-    return {
-      totalTrips: 0,
-      activeTrips: 0,
-      totalParticipants: 0,
-      pendingSurveys: 0,
-      completedSurveys: 0,
-      recentTrips: [],
-    };
-  }
-
-  const trips = (data as unknown as TripRow[]).map(toSummary);
-  const visible = trips.filter((trip) => !trip.archivedAt);
+  const tripsWithParticipants = await loadOrganizerTrips(user.id);
+  const summary = tripsWithParticipants.map(toSummary);
+  const visible = summary.filter((trip) => !trip.archivedAt);
   const active = visible.filter(
     (trip) => trip.status !== "completed" && trip.status !== "cancelled",
   );
 
   return {
-    totalTrips: trips.length,
+    totalTrips: summary.length,
     activeTrips: active.length,
     totalParticipants: visible.reduce(
       (total, trip) => total + trip.joinedParticipants,
       0,
     ),
-    pendingSurveys: visible.reduce(
-      (total, trip) => total + trip.pendingSurveys,
-      0,
-    ),
+    pendingSurveys: visible.reduce((total, trip) => total + trip.pendingSurveys, 0),
     completedSurveys: visible.reduce(
       (total, trip) => total + trip.completedSurveys,
       0,
     ),
-    recentTrips: trips.slice(0, 6),
+    recentTrips: summary.slice(0, 6),
   };
 });
 
@@ -300,36 +645,60 @@ export const getTripDetails = cache(
     const user = await requireUser();
     if (!isValidUuid(tripId)) notFound();
 
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("trips")
-      .select(`${tripSelect}, destinations(id, status), votes(id, participant_id), ai_usage(id, status)`)
-      .eq("id", tripId)
-      .eq("organizer_id", user.id)
-      .maybeSingle();
+    const rows = await loadOrganizerTrips(user.id, tripId);
+    const trip = rows[0];
+    if (!trip) notFound();
 
-    if (error || !data) notFound();
+    const db = await getDb();
+    const [destinationRows, voteRows, aiRows] = await Promise.all([
+      db
+        .select({
+          id: destinations.id,
+          status: destinations.status,
+          acceptedAt: destinations.acceptedAt,
+        })
+        .from(destinations)
+        .where(eq(destinations.tripId, tripId)),
+      db
+        .select({ id: votes.id, participantId: votes.participantId })
+        .from(votes)
+        .innerJoin(
+          destinations,
+          eq(votes.destinationId, destinations.id),
+        )
+        .where(eq(destinations.tripId, tripId)),
+      db
+        .select({
+          status: aiUsage.status,
+          errorMessage: aiUsage.errorMessage,
+          abVariant: aiUsage.abVariant,
+          promptVersion: aiUsage.promptVersion,
+        })
+        .from(aiUsage)
+        .where(eq(aiUsage.tripId, tripId))
+        .orderBy(desc(aiUsage.createdAt))
+        .limit(1),
+    ]);
 
-    const trip = data as unknown as TripRow;
     const summary = toSummary(trip);
-    const destinations = trip.destinations ?? [];
-    const votes = trip.votes ?? [];
-    const aiUsage = trip.ai_usage ?? [];
-    const successfulRuns = aiUsage.filter((run) => run.status === "success");
-    const failedRuns = aiUsage.filter((run) => run.status === "failed");
-    const voters = new Set(votes.map((vote) => vote.participant_id)).size;
+    const latestRun = aiRows[0];
+    const acceptedCount = destinationRows.filter((row) => row.acceptedAt).length;
+    const voters = new Set(voteRows.map((vote) => vote.participantId)).size;
 
     let recommendationStatus = "Not started";
     let recommendationDetail = "No recommendation round has been generated yet.";
-    if (destinations.length > 0) {
+    if (destinationRows.length > 0) {
       recommendationStatus = "Ready to review";
-      recommendationDetail = `${destinations.length} destination${
-        destinations.length === 1 ? "" : "s"
-      } available for the group.`;
-    } else if (successfulRuns.length > 0) {
+      recommendationDetail = `${destinationRows.length} destination${
+        destinationRows.length === 1 ? "" : "s"
+      } available · prompt v${latestRun?.promptVersion ?? 1} · ${
+        latestRun?.abVariant ?? "control"
+      }${acceptedCount > 0 ? ` · ${acceptedCount} accepted` : ""}.`;
+    } else if (latestRun?.status === "success") {
       recommendationStatus = "Processing";
-      recommendationDetail = "Generation succeeded, but no destination has been stored yet.";
-    } else if (failedRuns.length > 0) {
+      recommendationDetail =
+        "Generation succeeded, but no destination has been stored yet.";
+    } else if (latestRun?.status === "failed") {
       recommendationStatus = "Needs attention";
       recommendationDetail = "The last generation attempt failed. Try again after setup.";
     } else if (trip.status === "analyzing") {
@@ -342,7 +711,7 @@ export const getTripDetails = cache(
     if (trip.status === "completed") {
       votingStatus = "Closed";
       votingDetail = `${voters} participant${voters === 1 ? "" : "s"} cast a vote.`;
-    } else if (votes.length > 0 || trip.status === "voting") {
+    } else if (voteRows.length > 0 || trip.status === "voting") {
       votingStatus = trip.status === "voting" ? "Open" : "Started";
       votingDetail = `${voters} of ${summary.joinedParticipants} joined participant${
         summary.joinedParticipants === 1 ? "" : "s"
@@ -351,12 +720,12 @@ export const getTripDetails = cache(
 
     return {
       ...summary,
-      createdAt: trip.created_at,
+      createdAt: trip.createdAt,
       organizer: user,
-      invitedParticipants: (trip.participants ?? []).filter(
+      invitedParticipants: trip.participants.filter(
         (participant) => participant.status === "invited",
       ).length,
-      destinationCount: destinations.length,
+      destinationCount: destinationRows.length,
       recommendationStatus,
       recommendationDetail,
       votingStatus,

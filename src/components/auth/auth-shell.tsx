@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, Check, Info, Sparkles, Vote } from "lucide-react";
+import { ArrowLeft, Check, Sparkles, Vote } from "lucide-react";
 import Link from "next/link";
 
 import { Container } from "@/components/shared/container";
 import { Logo } from "@/components/shared/logo";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 
 type AuthShellProps = {
@@ -19,19 +18,6 @@ const benefits = [
   "Private preferences before the shortlist",
   "Ranked-choice voting your whole group can follow",
 ];
-
-export function AuthSetupNotice() {
-  return (
-    <Alert className="border-amber-500/30 bg-amber-500/10">
-      <Info aria-hidden="true" />
-      <AlertTitle>Setup required</AlertTitle>
-      <AlertDescription>
-        Copy <code>.env.example</code> to <code>.env.local</code> and add your
-        Supabase URL and anon key before using this form.
-      </AlertDescription>
-    </Alert>
-  );
-}
 
 export function AuthShell({
   eyebrow,

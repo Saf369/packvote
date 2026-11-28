@@ -3,14 +3,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 
-import { AuthSetupNotice } from "@/components/auth/auth-shell";
 import { TripForm } from "@/components/dashboard/trip-form";
 import { TripStatusBadge } from "@/components/dashboard/trip-status-badge";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSkeleton } from "@/components/shared/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { getEditableTrip } from "@/lib/auth/dal";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
 
 export const metadata: Metadata = {
   title: "Edit trip",
@@ -36,24 +34,13 @@ async function EditTripContent({
 }) {
   const { tripId } = await params;
 
-  if (!hasSupabaseEnv()) {
-    return (
-      <div className="space-y-6">
-        <AuthSetupNotice />
-        <p className="text-sm text-muted-foreground">
-          Configure Supabase to edit real trips.
-        </p>
-      </div>
-    );
-  }
-
   if (tripId === "preview") {
     return (
       <div className="space-y-4">
         <PageHeader
           eyebrow="Preview"
           title="Trip settings preview"
-          description="This sample trip is not stored in Supabase, so there are no settings to edit. Create a real trip to use this form."
+          description="This sample trip is not stored in D1, so there are no settings to edit. Create a real trip to use this form."
         />
         <Button
           variant="outline"

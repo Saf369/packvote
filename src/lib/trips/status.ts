@@ -12,7 +12,7 @@ export type TripStatus = (typeof TRIP_STATUSES)[number];
 
 /**
  * The same transition map is encoded in
- * supabase/migrations/0003_trip_management.sql. Server actions check it before
+ * migrations/0001_triggers.sql. Server actions check it before
  * writing; the database trigger checks it again against races and direct SQL.
  */
 export const ALLOWED_TRIP_TRANSITIONS: Record<TripStatus, readonly TripStatus[]> = {

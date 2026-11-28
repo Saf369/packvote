@@ -29,8 +29,8 @@ export function TripHeader({
       title={tripName ?? "Trip workspace"}
       description={
         isPreview
-          ? "Previewing the management layout for the sample trip code. Trip details, travelers, and dates populate from Supabase on real trip pages."
-          : "Live trip configuration from Supabase. Only the organizer can edit these details; travelers join with their own invitation token."
+          ? "Previewing the management layout for the sample trip code. Trip details, travelers, and dates populate from D1 on real trip pages."
+          : "Live trip configuration from D1. Only the organizer can edit these details; travelers join with their own invitation token."
       }
       actions={
         isPreview ? (
