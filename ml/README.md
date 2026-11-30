@@ -7,13 +7,15 @@ D1, Drizzle, or the Worker.
 
 ## Status
 
-**Stage 3 — dataset schemas and validation.**
+**Stage 4 — preprocessing and feature engineering.**
 
 - No models have been trained.
 - No genuine transport or accommodation price observations have been collected.
 - The tracked raw price CSVs are header-only schema templates.
 - Nine destination metadata records are included.
-- Reusable validation and tests cover valid and invalid examples.
+- Reusable dataset validation and tests cover valid and invalid examples.
+- Separate preprocessing pipelines exist for bus, train, cab, and accommodation.
+- Group-aware splitting prevents related observations from leaking across train/test.
 - The API exposes only a health endpoint and does not load a model.
 
 ## Purpose
@@ -38,7 +40,8 @@ ml/
 ├── .gitignore
 ├── .env.example
 ├── docs/
-│   └── DATA_COLLECTION.md
+│   ├── DATA_COLLECTION.md
+│   └── FEATURES.md
 ├── datasets/
 │   ├── raw/
 │   │   ├── README.md
@@ -62,6 +65,11 @@ ml/
 │       │   ├── schemas.py
 │       │   └── validation.py
 │       ├── features/
+│       │   ├── __init__.py
+│       │   ├── pipelines.py
+│       │   ├── schema.py
+│       │   ├── specs.py
+│       │   └── splitting.py
 │       ├── models/
 │       ├── training/
 │       ├── evaluation/
@@ -72,11 +80,15 @@ ml/
 │   └── accommodation/
 ├── reports/
 └── tests/
+    ├── conftest.py
     ├── fixtures/synthetic/
     ├── test_accommodation_validation.py
     ├── test_destinations.py
+    ├── test_features.py
+    ├── test_pipelines.py
     ├── test_project_structure.py
     ├── test_raw_datasets.py
+    ├── test_splitting.py
     └── test_transport_validation.py
 ```
 
@@ -115,6 +127,31 @@ source = SYNTHETIC / PIPELINE TEST ONLY
 ```
 
 They must never be copied into `datasets/raw/` or presented as real observations.
+
+## Preprocessing
+
+Stage 4 defines four scikit-learn `Pipeline` objects:
+
+| Builder | Target unit |
+| --- | --- |
+| `build_transport_pipeline("bus")` | `per_person` |
+| `build_transport_pipeline("train")` | `per_person` |
+| `build_transport_pipeline("cab")` | `per_vehicle` |
+| `build_accommodation_pipeline()` | `per_room_per_night` |
+
+Each pipeline contains a schema validator and a `ColumnTransformer`:
+
+- categorical features: most-frequent imputation, then one-hot encoding with
+  `handle_unknown="ignore"`;
+- numerical features: numeric coercion, median imputation, then standard scaling;
+- `remainder="drop"` excludes identifiers, targets, and any other columns.
+
+Preprocessing is fitted on training data only. `group_train_test_split` uses
+`GroupShuffleSplit` and `assert_no_group_overlap` to keep related route/date or stay/date
+observations in one split.
+
+See [`docs/FEATURES.md`](docs/FEATURES.md) for feature lists, leakage rules, unknown
+category behaviour, and insufficient-data limitations.
 
 ## Validation
 
@@ -207,5 +244,6 @@ The health response reports `"model_loaded": false` because no model is loaded.
 
 ## Next stage
 
-Stage 4 is not started. It will define feature engineering and dataset preparation before
-any model training begins.
+Stage 5 is not started. It will train and evaluate baseline models using the validated
+preprocessing pipelines, once genuine observations are available or an explicitly
+approved training dataset exists.
