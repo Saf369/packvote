@@ -35,11 +35,6 @@ ml/
 ├── pyproject.toml
 ├── .env.example
 ├── .gitignore
-├── datasets/
-│   ├── raw/          # immutable source data (not committed)
-│   ├── processed/    # cleaned/feature data (not committed)
-│   └── samples/      # small synthetic samples safe to commit
-├── scripts/          # one-off data/build scripts
 ├── src/
 │   └── packvote_ml/
 │       ├── config.py
@@ -50,12 +45,12 @@ ml/
 │       ├── evaluation/
 │       ├── prediction/
 │       └── api/
-├── artifacts/
-│   ├── transport/    # trained transport artifacts (not committed)
-│   └── accommodation/ # trained accommodation artifacts (not committed)
-├── reports/          # evaluation reports (not committed)
 └── tests/
 ```
+
+`datasets/`, `artifacts/`, and `reports/` are created on demand by
+`Settings.ensure_directories()` and are Git-ignored. They are not committed as empty
+folders. A `scripts/` directory can be added later when one-off scripts are needed.
 
 ## Requirements
 

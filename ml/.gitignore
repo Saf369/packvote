@@ -24,19 +24,14 @@ env/
 
 # Datasets — raw and processed data stay local
 datasets/raw/*
-!datasets/raw/.gitkeep
 datasets/processed/*
-!datasets/processed/.gitkeep
 
 # Model artifacts stay local
 artifacts/transport/*
-!artifacts/transport/.gitkeep
 artifacts/accommodation/*
-!artifacts/accommodation/.gitkeep
 
 # Evaluation outputs stay local
 reports/*
-!reports/.gitkeep
 
 # Notebook and editor noise
 .ipynb_checkpoints/

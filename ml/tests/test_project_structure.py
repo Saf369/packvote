@@ -2,19 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi.testclient import TestClient
 
 import packvote_ml
 from packvote_ml.api.app import create_app
 from packvote_ml.config import PROJECT_ROOT, get_settings
 
-REQUIRED_DIRECTORIES = [
-    "datasets/raw",
-    "datasets/processed",
-    "datasets/samples",
-    "scripts",
+PACKAGE_DIRECTORIES = [
     "src/packvote_ml/data",
     "src/packvote_ml/features",
     "src/packvote_ml/models",
@@ -22,9 +16,6 @@ REQUIRED_DIRECTORIES = [
     "src/packvote_ml/evaluation",
     "src/packvote_ml/prediction",
     "src/packvote_ml/api",
-    "artifacts/transport",
-    "artifacts/accommodation",
-    "reports",
     "tests",
 ]
 
@@ -33,10 +24,10 @@ def test_package_imports() -> None:
     assert packvote_ml.__version__ == "0.1.0"
 
 
-def test_project_structure_exists() -> None:
+def test_package_directories_exist() -> None:
     missing = [
         relative
-        for relative in REQUIRED_DIRECTORIES
+        for relative in PACKAGE_DIRECTORIES
         if not (PROJECT_ROOT / relative).is_dir()
     ]
     assert missing == []
@@ -55,6 +46,24 @@ def test_settings_resolve_inside_project() -> None:
     assert isinstance(settings.random_seed, int)
 
 
+def test_ensure_directories_creates_runtime_paths(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PACKVOTE_ML_DATASETS_DIR", str(tmp_path / "datasets"))
+    monkeypatch.setenv("PACKVOTE_ML_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("PACKVOTE_ML_REPORTS_DIR", str(tmp_path / "reports"))
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        settings.ensure_directories()
+        assert (tmp_path / "datasets" / "raw").is_dir()
+        assert (tmp_path / "datasets" / "processed").is_dir()
+        assert (tmp_path / "datasets" / "samples").is_dir()
+        assert (tmp_path / "artifacts" / "transport").is_dir()
+        assert (tmp_path / "artifacts" / "accommodation").is_dir()
+        assert (tmp_path / "reports").is_dir()
+    finally:
+        get_settings.cache_clear()
+
+
 def test_health_endpoint() -> None:
     client = TestClient(create_app())
     response = client.get("/health")
@@ -63,13 +72,3 @@ def test_health_endpoint() -> None:
     assert body["status"] == "ok"
     assert body["service"] == "packvote-ml"
     assert body["model_loaded"] is False
-
-
-def test_no_artifacts_committed() -> None:
-    artifacts = PROJECT_ROOT / "artifacts"
-    tracked = [
-        path
-        for path in artifacts.rglob("*")
-        if path.is_file() and path.name != ".gitkeep"
-    ]
-    assert tracked == []
