@@ -1,0 +1,2 @@
+observation_id,origin_city,origin_state,destination,transport_mode,distance_km,travel_date,travel_month,season,is_weekend,group_size,vehicle_category,train_class,advance_booking_days,price_inr,price_basis,provider,source,observed_at,availability_status
+SYNTH-TRANSPORT-0001,Delhi,Delhi,Manali,bus,540,2026-05-15,5,summer,1,4,ac_sleeper,,14,1800,per_person,TEST_FIXTURE,SYNTHETIC / PIPELINE TEST ONLY,2026-04-01T10:00:00+05:30,available

@@ -1,6 +1,6 @@
 """Minimal FastAPI application shell.
 
-Stage 2 exposes only a health endpoint. No model is loaded or called.
+This stage exposes only a health endpoint. No model is loaded or called.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ def create_app() -> FastAPI:
         version=__version__,
         description=(
             "Transport and accommodation cost estimation service. "
-            "Stage 2 shell: no models are loaded."
+            "No models are loaded in this stage."
         ),
     )
 

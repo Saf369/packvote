@@ -7,12 +7,13 @@ D1, Drizzle, or the Worker.
 
 ## Status
 
-**Stage 2 — independent project setup only.**
+**Stage 3 — dataset schemas and validation.**
 
 - No models have been trained.
-- No production or synthetic production datasets are included.
-- No model artifacts exist yet.
-- No service is deployed.
+- No genuine transport or accommodation price observations have been collected.
+- The tracked raw price CSVs are header-only schema templates.
+- Nine destination metadata records are included.
+- Reusable validation and tests cover valid and invalid examples.
 - The API exposes only a health endpoint and does not load a model.
 
 ## Purpose
@@ -36,16 +37,30 @@ ml/
 ├── pyproject.toml
 ├── .gitignore
 ├── .env.example
+├── docs/
+│   └── DATA_COLLECTION.md
 ├── datasets/
-│   ├── raw/               # private source data; ignored except its README
-│   ├── processed/         # cleaned features; ignored except its README
-│   └── samples/           # small, safe synthetic samples
-├── scripts/               # one-off data and build scripts
+│   ├── raw/
+│   │   ├── README.md
+│   │   ├── destinations.csv
+│   │   ├── transport_prices.csv
+│   │   └── accommodation_prices.csv
+│   ├── processed/
+│   │   └── README.md
+│   └── samples/
+│       └── README.md
+├── scripts/
+│   ├── README.md
+│   └── validate_datasets.py
 ├── src/
 │   └── packvote_ml/
 │       ├── __init__.py
 │       ├── config.py
 │       ├── data/
+│       │   ├── __init__.py
+│       │   ├── destinations.py
+│       │   ├── schemas.py
+│       │   └── validation.py
 │       ├── features/
 │       ├── models/
 │       ├── training/
@@ -53,14 +68,75 @@ ml/
 │       ├── prediction/
 │       └── api/
 ├── artifacts/
-│   ├── transport/         # generated transport artifacts; ignored
-│   └── accommodation/     # generated accommodation artifacts; ignored
-├── reports/               # generated evaluation reports; ignored
+│   ├── transport/
+│   └── accommodation/
+├── reports/
 └── tests/
+    ├── fixtures/synthetic/
+    ├── test_accommodation_validation.py
+    ├── test_destinations.py
+    ├── test_project_structure.py
+    ├── test_raw_datasets.py
+    └── test_transport_validation.py
 ```
 
-Each data, artifact, report, and script directory contains a short README so the
-required structure is preserved without empty placeholder files.
+## Datasets
+
+### Destination metadata
+
+`datasets/raw/destinations.csv` contains the nine supported destinations and their
+states, coordinates, categories, and common travel seasons. It contains no prices.
+
+### Price schema templates
+
+`datasets/raw/transport_prices.csv` and
+`datasets/raw/accommodation_prices.csv` define the required columns but contain **zero
+rows**. They must stay header-only in Git.
+
+Genuine observations belong in `datasets/raw/private/`, which is Git-ignored. Copy the
+relevant template there before adding real data. See
+[`docs/DATA_COLLECTION.md`](docs/DATA_COLLECTION.md) for the full collection procedure.
+
+### Transport price units
+
+- Bus: `per_person`
+- Train: `per_person`
+- Cab: `per_vehicle`
+
+Never mix these units during training or evaluation.
+
+### Synthetic fixtures
+
+Synthetic rows exist only under `tests/fixtures/synthetic/` and are labelled:
+
+```text
+provider = TEST_FIXTURE
+source = SYNTHETIC / PIPELINE TEST ONLY
+```
+
+They must never be copied into `datasets/raw/` or presented as real observations.
+
+## Validation
+
+Run the validator from `ml/`:
+
+```bash
+python scripts/validate_datasets.py datasets/raw
+```
+
+It checks:
+
+- required columns and fields;
+- the nine destination names and metadata consistency;
+- duplicate observation IDs;
+- positive prices and non-negative taxes;
+- valid ISO dates and matching travel months;
+- positive distance values;
+- transport mode and price-basis consistency;
+- accommodation counts and meal plans;
+- INR number formatting;
+- availability status;
+- provider, source, and observation timestamps.
 
 ## Requirements
 
@@ -117,12 +193,13 @@ uvicorn packvote_ml.api.app:app --reload
 
 Health check: `GET http://127.0.0.1:8000/health`
 
-The health response reports `"model_loaded": false` because Stage 2 does not load a model.
+The health response reports `"model_loaded": false` because no model is loaded.
 
 ## Data policy
 
 - Raw and processed private datasets are not committed.
-- Only small, clearly labelled synthetic samples belong in `datasets/samples/`.
+- The tracked raw price files remain header-only.
+- Only small, clearly labelled synthetic samples belong in test fixtures.
 - Generated artifacts and reports are not committed.
 - Synthetic data must never be presented as accuracy or production evidence.
 - Model estimates must never be presented as confirmed booking prices.
@@ -130,5 +207,5 @@ The health response reports `"model_loaded": false` because Stage 2 does not loa
 
 ## Next stage
 
-Stage 3 is not started. It will define data contracts and schemas before any model
-training begins.
+Stage 4 is not started. It will define feature engineering and dataset preparation before
+any model training begins.

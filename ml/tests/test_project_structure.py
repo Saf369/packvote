@@ -1,4 +1,4 @@
-"""Stage 2 smoke tests: package imports, structure, configuration, and API shell."""
+"""Project setup and dataset validation smoke tests."""
 
 from __future__ import annotations
 

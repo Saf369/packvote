@@ -1,0 +1,10 @@
+destination_id,destination_name,state,latitude,longitude,destination_category,common_travel_seasons
+srinagar,Srinagar,Jammu & Kashmir,34.0837,74.7973,hill_station,"spring,summer,autumn"
+manali,Manali,Himachal Pradesh,32.2432,77.1892,hill_station,"spring,summer,autumn"
+jaipur,Jaipur,Rajasthan,26.9124,75.7873,heritage_city,"winter,spring,autumn"
+rishikesh,Rishikesh,Uttarakhand,30.0869,78.2676,spiritual,"spring,autumn,winter"
+shillong,Shillong,Meghalaya,25.5788,91.8933,hill_station,"spring,summer,autumn"
+goa,Goa,Goa,15.2993,74.1240,beach,"winter,spring,autumn"
+munnar,Munnar,Kerala,10.0889,77.0595,hill_station,"winter,spring,autumn"
+ooty,Ooty,Tamil Nadu,11.4102,76.6950,hill_station,"winter,spring,summer"
+lonavala,Lonavala,Maharashtra,18.7546,73.4062,hill_station,"monsoon,winter"

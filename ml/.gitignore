@@ -31,6 +31,9 @@ env/
 # Private datasets
 datasets/raw/*
 !datasets/raw/README.md
+!datasets/raw/destinations.csv
+!datasets/raw/transport_prices.csv
+!datasets/raw/accommodation_prices.csv
 datasets/processed/*
 !datasets/processed/README.md
 
