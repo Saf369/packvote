@@ -1,0 +1,10 @@
+# Stage 1 (structure, configuration, schemas, validation, CSV export) runs on
+# the Python standard library. The packages below cover the planned API and
+# scraping stages and are not yet imported by the Stage 1 modules.
+
+pytest>=8.0,<10.0
+
+# Planned for Stage 3+ (structured APIs and permitted site collection).
+requests>=2.31,<3.0
+beautifulsoup4>=4.12,<5.0
+python-dotenv>=1.0,<2.0
