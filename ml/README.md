@@ -1,249 +1,126 @@
-# PackVote ML Cost Prediction Engine
+# PackVote ML — Modular Cost Prediction Architecture
 
-Standalone Python project for estimating **transport** and **accommodation** costs for
-PackVote trips. It is intentionally independent of the PackVote Next.js/Cloudflare
-application: nothing here is imported by the app, and this project does not connect to
-D1, Drizzle, or the Worker.
+**Status:** architecture and project structure only.
 
-## Status
+This directory contains no implementation code, trained models, model artifacts,
+dataset processing, or API. It defines the module boundaries for the PackVote cost
+prediction system. Datasets will be supplied by the project owner and inspected before
+any schema, preprocessing, or training work begins.
 
-**Stage 4 — preprocessing and feature engineering.**
-
-- No models have been trained.
-- No genuine transport or accommodation price observations have been collected.
-- The tracked raw price CSVs are header-only schema templates.
-- Nine destination metadata records are included.
-- Reusable dataset validation and tests cover valid and invalid examples.
-- Separate preprocessing pipelines exist for bus, train, cab, and accommodation.
-- Group-aware splitting prevents related observations from leaking across train/test.
-- The API exposes only a health endpoint and does not load a model.
-
-## Purpose
-
-The engine will eventually produce cost **estimates** for:
-
-- `transport` — travel to/from and between destinations
-- `accommodation` — stay costs by destination and trip length
-
-Estimates are predictions, not confirmed booking prices. Observations such as live or
-cached supplier prices must remain separate from model estimates. Synthetic data must be
-labelled `SYNTHETIC / PIPELINE TEST ONLY` and must never be presented as production
-accuracy evidence.
-
-## Project structure
+## Architecture
 
 ```text
 ml/
-├── README.md
-├── requirements.txt
-├── pyproject.toml
-├── .gitignore
-├── .env.example
-├── docs/
-│   ├── DATA_COLLECTION.md
-│   └── FEATURES.md
-├── datasets/
+├── common/
+│   ├── data_validation/
+│   ├── feature_engineering/
+│   ├── evaluation/
+│   ├── model_registry/
+│   ├── schemas/
+│   └── config/
+├── layers/
+│   ├── transportation/
+│   │   ├── bus/
+│   │   ├── train/
+│   │   └── cab/
+│   ├── accommodation/
+│   ├── food/
+│   └── activities/
+├── cost_engine/
+├── data/
 │   ├── raw/
-│   │   ├── README.md
-│   │   ├── destinations.csv
-│   │   ├── transport_prices.csv
-│   │   └── accommodation_prices.csv
-│   ├── processed/
-│   │   └── README.md
-│   └── samples/
-│       └── README.md
-├── scripts/
-│   ├── README.md
-│   └── validate_datasets.py
-├── src/
-│   └── packvote_ml/
-│       ├── __init__.py
-│       ├── config.py
-│       ├── data/
-│       │   ├── __init__.py
-│       │   ├── destinations.py
-│       │   ├── schemas.py
-│       │   └── validation.py
-│       ├── features/
-│       │   ├── __init__.py
-│       │   ├── pipelines.py
-│       │   ├── schema.py
-│       │   ├── specs.py
-│       │   └── splitting.py
-│       ├── models/
-│       ├── training/
-│       ├── evaluation/
-│       ├── prediction/
-│       └── api/
-├── artifacts/
-│   ├── transport/
-│   └── accommodation/
-├── reports/
-└── tests/
-    ├── conftest.py
-    ├── fixtures/synthetic/
-    ├── test_accommodation_validation.py
-    ├── test_destinations.py
-    ├── test_features.py
-    ├── test_pipelines.py
-    ├── test_project_structure.py
-    ├── test_raw_datasets.py
-    ├── test_splitting.py
-    └── test_transport_validation.py
+│   │   └── reference/
+│   └── processed/
+├── configs/
+├── tests/
+│   ├── transportation/
+│   ├── accommodation/
+│   ├── food/
+│   ├── activities/
+│   └── cost_engine/
+└── README.md
 ```
 
-## Datasets
+## Module responsibilities
 
-### Destination metadata
+### Prediction layers
 
-`datasets/raw/destinations.csv` contains the nine supported destinations and their
-states, coordinates, categories, and common travel seasons. It contains no prices.
-
-### Price schema templates
-
-`datasets/raw/transport_prices.csv` and
-`datasets/raw/accommodation_prices.csv` define the required columns but contain **zero
-rows**. They must stay header-only in Git.
-
-Genuine observations belong in `datasets/raw/private/`, which is Git-ignored. Copy the
-relevant template there before adding real data. See
-[`docs/DATA_COLLECTION.md`](docs/DATA_COLLECTION.md) for the full collection procedure.
-
-### Transport price units
-
-- Bus: `per_person`
-- Train: `per_person`
-- Cab: `per_vehicle`
-
-Never mix these units during training or evaluation.
-
-### Synthetic fixtures
-
-Synthetic rows exist only under `tests/fixtures/synthetic/` and are labelled:
-
-```text
-provider = TEST_FIXTURE
-source = SYNTHETIC / PIPELINE TEST ONLY
-```
-
-They must never be copied into `datasets/raw/` or presented as real observations.
-
-## Preprocessing
-
-Stage 4 defines four scikit-learn `Pipeline` objects:
-
-| Builder | Target unit |
+| Module | Responsibility |
 | --- | --- |
-| `build_transport_pipeline("bus")` | `per_person` |
-| `build_transport_pipeline("train")` | `per_person` |
-| `build_transport_pipeline("cab")` | `per_vehicle` |
-| `build_accommodation_pipeline()` | `per_room_per_night` |
+| `layers/transportation/bus` | Bus fare prediction, kept independent from train and cab. |
+| `layers/transportation/train` | Train fare prediction, kept independent from bus and cab. |
+| `layers/transportation/cab` | Cab fare prediction, kept independent from bus and train. |
+| `layers/accommodation` | Accommodation cost prediction as an independent layer. |
+| `layers/food` | Food cost prediction as an independent layer. |
+| `layers/activities` | Activities cost prediction as an independent layer. |
 
-Each pipeline contains a schema validator and a `ColumnTransformer`:
+Bus and train fares are expected to be per-person. Cab fares are expected to be
+per-vehicle. These units must never be mixed. The actual target definitions will be
+confirmed only after the supplied datasets are inspected.
 
-- categorical features: most-frequent imputation, then one-hot encoding with
-  `handle_unknown="ignore"`;
-- numerical features: numeric coercion, median imputation, then standard scaling;
-- `remainder="drop"` excludes identifiers, targets, and any other columns.
+Every layer owns its own model lifecycle and evaluation. Layer-specific feature logic
+stays inside the layer. Shared behaviour belongs in `common/`.
 
-Preprocessing is fitted on training data only. `group_train_test_split` uses
-`GroupShuffleSplit` and `assert_no_group_overlap` to keep related route/date or stay/date
-observations in one split.
+### Cost engine
 
-See [`docs/FEATURES.md`](docs/FEATURES.md) for feature lists, leakage rules, unknown
-category behaviour, and insufficient-data limitations.
+`cost_engine/` will combine outputs from the prediction layers into a total trip
+estimate. It must depend on public layer outputs, not layer internals. It does not own
+model training, and it does not contain API endpoints.
 
-## Validation
+### Common
 
-Run the validator from `ml/`:
+| Module | Responsibility |
+| --- | --- |
+| `common/data_validation` | Dataset contracts, quality checks, duplicate and price validation. |
+| `common/feature_engineering` | Reusable feature transformations and leakage prevention. |
+| `common/evaluation` | Metrics, error analysis, reports, and model comparison. |
+| `common/model_registry` | Versioned model metadata, artifacts, and traceability. |
+| `common/schemas` | Shared, versioned data and prediction contracts. |
+| `common/config` | Shared configuration and path handling. |
 
-```bash
-python scripts/validate_datasets.py datasets/raw
-```
+## Dependency rules
 
-It checks:
+1. Prediction layers may depend on `common/`.
+2. `common/` must not depend on any prediction layer.
+3. `cost_engine/` may depend on public layer outputs and `common/`.
+4. Prediction layers must not depend on `cost_engine/`.
+5. No module may import from the PackVote Next.js application, D1, Drizzle, or
+   Cloudflare Worker code.
+6. Raw data is read-only. Derived data belongs only in `data/processed/`.
 
-- required columns and fields;
-- the nine destination names and metadata consistency;
-- duplicate observation IDs;
-- positive prices and non-negative taxes;
-- valid ISO dates and matching travel months;
-- positive distance values;
-- transport mode and price-basis consistency;
-- accommodation counts and meal plans;
-- INR number formatting;
-- availability status;
-- provider, source, and observation timestamps.
+## Data protection
 
-## Requirements
+- Datasets are supplied by the project owner. Nothing is downloaded or scraped.
+- No synthetic, mock, or fabricated training data will be created.
+- Dataset columns, target units, and destination coverage are not assumed.
+- Raw files are preserved unmodified. Derived files must be reproducible from them.
+- Every dataset must be inspected and validated before any preprocessing or training.
+- Missing destinations and underrepresented categories must be reported explicitly.
+- If the data is insufficient for reliable training, the model remains experimental.
 
-- Python 3.11 or newer
-- A virtual environment inside `ml/` (`.venv/` is ignored by Git)
+## Current state
 
-## Setup
+- No implementation code exists.
+- No models have been trained.
+- No model artifacts exist.
+- No datasets have been supplied yet.
+- `data/raw/reference/destinations.csv` is preserved Stage 3 reference metadata. It is
+  not training data and does not prove that all destinations are represented.
+- `common/data_validation/DATA_COLLECTION.md` is preserved collection guidance.
 
-```bash
-cd ml
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m pip install -e . --no-deps
-```
+## Model status vocabulary
 
-`requirements.txt` contains the exact tested versions. `pyproject.toml` defines the
-package and compatible dependency ranges for normal installation.
+| Status | Meaning |
+| --- | --- |
+| `experimental` | Insufficient evidence, incomplete coverage, or unstable results. |
+| `validated` | Held-out evaluation is credible and documented. |
+| `production_candidate` | Validated and ready for a separate production approval decision. |
 
-## Configuration
+No model may be marked `validated` or `production_candidate` without held-out evidence,
+documented coverage, and explicit approval.
 
-Copy `.env.example` to `.env` and adjust as needed. `.env` is ignored by Git.
+## Next step
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PACKVOTE_ML_ENV` | `development` | Environment name |
-| `PACKVOTE_ML_LOG_LEVEL` | `INFO` | Log level |
-| `PACKVOTE_ML_RANDOM_SEED` | `42` | Reproducibility seed |
-| `PACKVOTE_ML_DATASETS_DIR` | `datasets` | Dataset root, relative to `ml/` |
-| `PACKVOTE_ML_ARTIFACTS_DIR` | `artifacts` | Model artifact root |
-| `PACKVOTE_ML_REPORTS_DIR` | `reports` | Evaluation report root |
-| `PACKVOTE_ML_API_HOST` | `127.0.0.1` | API bind host |
-| `PACKVOTE_ML_API_PORT` | `8000` | API bind port |
-
-Paths may be absolute or relative. Relative paths resolve from the `ml/` directory.
-
-## Verify
-
-```bash
-cd ml
-source .venv/bin/activate
-python -c "import packvote_ml; print(packvote_ml.__version__)"
-pytest
-```
-
-## Run the API shell
-
-```bash
-cd ml
-source .venv/bin/activate
-uvicorn packvote_ml.api.app:app --reload
-```
-
-Health check: `GET http://127.0.0.1:8000/health`
-
-The health response reports `"model_loaded": false` because no model is loaded.
-
-## Data policy
-
-- Raw and processed private datasets are not committed.
-- The tracked raw price files remain header-only.
-- Only small, clearly labelled synthetic samples belong in test fixtures.
-- Generated artifacts and reports are not committed.
-- Synthetic data must never be presented as accuracy or production evidence.
-- Model estimates must never be presented as confirmed booking prices.
-- Live observations must not receive seasonal multipliers.
-
-## Next stage
-
-Stage 5 is not started. It will train and evaluate baseline models using the validated
-preprocessing pipelines, once genuine observations are available or an explicitly
-approved training dataset exists.
+Receive the user-supplied datasets, inspect them without modification, and report
+observation counts, column mappings, quality issues, and coverage gaps before any
+implementation or training begins.

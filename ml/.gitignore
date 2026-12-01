@@ -27,27 +27,16 @@ env/
 *.temp
 *.log
 .cache/
-
-# Private datasets
-datasets/raw/*
-!datasets/raw/README.md
-!datasets/raw/destinations.csv
-!datasets/raw/transport_prices.csv
-!datasets/raw/accommodation_prices.csv
-datasets/processed/*
-!datasets/processed/README.md
-
-# Generated model artifacts
-artifacts/transport/*
-!artifacts/transport/README.md
-artifacts/accommodation/*
-!artifacts/accommodation/README.md
-
-# Evaluation outputs
-reports/*
-!reports/README.md
-
-# Notebook and editor noise
 .ipynb_checkpoints/
 .DS_Store
 *.swp
+
+# Raw datasets are private by default.
+data/raw/*
+!data/raw/README.md
+!data/raw/reference/
+!data/raw/reference/**
+
+# Processed data is derived and reproducible.
+data/processed/*
+!data/processed/README.md

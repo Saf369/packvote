@@ -1,1 +1,0 @@
-observation_id,origin_city,origin_state,destination,transport_mode,distance_km,travel_date,travel_month,season,is_weekend,group_size,vehicle_category,train_class,advance_booking_days,price_inr,price_basis,provider,source,observed_at,availability_status

@@ -1,2 +1,0 @@
-observation_id,destination,accommodation_type,travel_date,travel_month,season,is_weekend,accommodation_category,guest_count,room_count,nights,meal_plan,advance_booking_days,price_per_room_per_night_inr,taxes_inr,provider,source,observed_at,availability_status
-SYNTH-ACCOM-0001,Manali,hotel,2026-05-15,5,summer,1,midrange,4,2,3,breakfast,14,3500,420,TEST_FIXTURE,SYNTHETIC / PIPELINE TEST ONLY,2026-04-01T10:05:00+05:30,available
