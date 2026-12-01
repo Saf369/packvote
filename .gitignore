@@ -1,0 +1,38 @@
+# Local application/build artifacts from other branches
+node_modules/
+.next/
+.open-next/
+.vercel/
+.wrangler/
+.turbo/
+coverage/
+dist/
+build/
+*.tsbuildinfo
+
+# Python environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Environment and temporary files
+.env
+.env.*
+!.env.example
+*.tmp
+*.temp
+*.log
+.cache/
+.ipynb_checkpoints/
+.DS_Store
+*.swp

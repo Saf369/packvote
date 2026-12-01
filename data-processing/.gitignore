@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Temporary and editor files
+*.tmp
+*.temp
+*.log
+.cache/
+.ipynb_checkpoints/
+.DS_Store
+*.swp
+
+# Raw data is private by default.
+data/raw/*
+!data/raw/README.md
+
+# Processed and rejected data are derived.
+data/processed/*
+!data/processed/README.md
+data/rejected/*
+!data/rejected/README.md
+
+# Logs are generated.
+logs/*
+!logs/README.md
